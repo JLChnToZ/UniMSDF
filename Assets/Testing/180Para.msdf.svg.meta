@@ -1,0 +1,70 @@
+fileFormatVersion: 2
+guid: 34cde5f595a1a524a804746038169095
+ScriptedImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 2
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+  script: {fileID: 11500000, guid: f98bd18fc06dc3147b6c4cc9b219ccdc, type: 3}
+  useSuffixDefault: 1
+  sdfType: 2
+  textureFormat: 4
+  distanceRangeLower: -2
+  distanceRangeUpper: 2
+  scale: 1
+  mipmap: 0
+  powerOfTwoStrategy: 1
+  overlapSupport: 1
+  errorCorrection:
+    errorCorrectionMode: 2
+    distCheck: 1
+    minDeviationRatio: 1.1111112
+    minImproveRatio: 1.1111112
+  edgeColoring: 1
+  edgeColoringAngleThreshold: 3
+  edgeColoringSeed: 0
+  compressionQuality: 50
+  platformSettings:
+  - name: Default
+    overridden: 1
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    format: 4
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+  - name: Standalone
+    overridden: 0
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    format: 4
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+  - name: Android
+    overridden: 0
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    format: 4
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+  - name: iPhone
+    overridden: 0
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    format: 4
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+  sprite:
+    createSprite: 1
+    pixelsPerUnit: 100
+    meshType: 1
+    extrude: 1
+    alignment: 0
+    customPivot: {x: 0.5, y: 0.5}
+    border: {x: 0, y: 0, z: 0, w: 0}
+    generateFallbackPhysicsShape: 1

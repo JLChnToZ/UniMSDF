@@ -1,0 +1,73 @@
+# UniMSDF
+
+UniMSDF generates signed distance-field textures from SVG assets in managed C#. The package is self-contained and does not load, call, or distribute native binaries.
+
+## Importing
+
+- `.sdf.svg` defaults to SDF generation.
+- `.msdf.svg` defaults to MSDF generation.
+- The importer inspector can override the default with SDF, PSDF, MSDF, or MTSDF.
+- Ordinary `.svg` assets are not claimed by UniMSDF.
+
+## Sprite output
+
+Enable **Create Sprite** to import one Sprite sub-asset alongside the Texture2D. The Texture2D remains the main imported object.
+
+The Sprite is always cropped to the original SVG viewport. Power-of-two padding and platform max-size canvas space are excluded from its texture rect.
+
+Single-sprite controls match the public settings available to custom ScriptedImporters:
+
+- Pixels Per Unit
+- Full Rect or Tight mesh
+- Extrude Edges
+- Center, edge/corner, or custom pivot
+- Border (left, bottom, right, top)
+- Generate Physics Shape
+
+Pixels Per Unit is stored independently from platform max size, matching ordinary texture import behavior. A platform-specific smaller texture therefore has the same PPU value and may display at a different final world size.
+
+## Platform texture settings
+
+Texture representation is configured with Default, Standalone, Android, and iPhone platform tabs.
+
+- Platform tabs can override Default; disabled overrides inherit Default values.
+- Each profile supports maximum size, Bilinear or Mitchell resizing, format, compression mode, compressor quality, and Crunch where supported.
+- Automatic formats preserve every logical SDF channel. Standalone, Android, and iPhone use target-appropriate compression.
+- Explicit formats that cannot represent the selected SDF mode fail with an import error instead of silently dropping channels.
+
+## Texture output
+
+Distance data is linear; do not apply sRGB conversion while sampling it.
+
+| Mode | Logical channels | Reconstruction |
+| --- | --- | --- |
+| SDF | 1 | Sample the distance directly |
+| PSDF | 1 | Sample the perpendicular distance |
+| MSDF | 3 | Median of RGB |
+| MTSDF | 4 | Median of RGB plus true distance in alpha |
+
+The importer encodes generated floating-point values into supported uncompressed 8-bit, 16-bit, or 32-bit texture storage. A requested compressed format is produced from valid uncompressed distance data.
+
+The zero contour is at `0.5`. The configured lower and upper signed-distance limits define the mapping in SVG user units.
+
+## Sizing
+
+Power-of-two padding preserves aspect ratio. Stretch mode explicitly changes the projection on each axis. With mipmaps enabled, each mip is regenerated from the complete source frame rather than only a crop of the base level.
+
+Maximum-size reductions are performed on normalized floating-point distance data before quantization and compression. This preserves the contour more accurately than downscaling encoded texture bytes.
+
+## SVG scope
+
+The converter currently supports path commands, basic SVG geometry, groups, and affine transforms. Malformed or geometry-empty SVGs are rejected. Text, raster images, external references, masks, filters, paint servers, stroke-to-outline conversion, and arbitrary CSS should not be assumed to behave like a browser renderer.
+
+## Shader sampling
+
+```hlsl
+float Median(float3 value) {
+    return max(min(value.r, value.g), min(max(value.r, value.g), value.b));
+}
+```
+
+## Attribution
+
+The managed algorithm is based on msdfgen by Viktor Chlumsky. Its applicable license notice is included with the package. UniMSDF contains the managed implementation it needs; external reference source files are not required by the package.

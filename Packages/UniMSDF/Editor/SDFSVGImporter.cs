@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UniMSDF.MSDFGenCSharp;
+using UnityEditor;
+using UnityEditor.AssetImporters;
+using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+
+namespace UniMSDF {
+    [ScriptedImporter(4, "sdf.svg", AllowCaching = true)]
+    public class SDFSVGImporter : ScriptedImporter {
+        [Tooltip("Derive the default mode from .sdf.svg or .msdf.svg. The explicit mode is still used when this is disabled.")]
+        public bool useSuffixDefault = true;
+
+        [Tooltip("Explicit generation mode. This value is ignored while Use Suffix Default is enabled.")]
+        public SDFType sdfType = SDFType.MSDF;
+
+        [Tooltip("Uncompressed distance texture format, or a block-compressed target to apply after valid distance data has been generated.")]
+        public TextureFormat textureFormat = TextureFormat.RGBA32;
+
+        [Tooltip("Lower signed-distance limit in source units. It must be finite and smaller than the upper limit.")]
+        public float distanceRangeLower = -2f;
+
+        [Tooltip("Upper signed-distance limit in source units. It must be finite and greater than the lower limit.")]
+        public float distanceRangeUpper = 2f;
+
+        [Min(0.0001f)]
+        [Tooltip("Scale in source-coordinate units per texture texel, before power-of-two framing.")]
+        public float scale = 1;
+
+        [Tooltip("Generate mip levels while preserving the complete source framing at every level.")]
+        public bool mipmap;
+
+        [Tooltip("How dimensions rounded to power-of-two values affect geometry.")]
+        public PowerOfTwoStrategy powerOfTwoStrategy = PowerOfTwoStrategy.NextWithPadding;
+
+        [Tooltip("Combine overlapping contours while resolving the signed distance.")]
+        public bool overlapSupport = true;
+
+        [Tooltip("MSDF/MTSDF error-correction configuration.")]
+        public ErrorCorrectionConfig errorCorrection = ErrorCorrectionConfig.Default;
+
+        [Tooltip("Strategy used to assign alternating edge colors.")]
+        public EdgeColoringStrategy edgeColoring = EdgeColoringStrategy.Simple;
+
+        [Tooltip("Angle threshold in degrees used by edge-coloring strategies.")]
+        public float edgeColoringAngleThreshold = 3.0f;
+
+        [Tooltip("Deterministic MSDF edge-coloring seed. Zero selects the generator's stable default.")]
+        public ulong edgeColoringSeed = 0;
+
+        [Range(0, 100)]
+        [Tooltip("Quality used when compressing the generated uncompressed texture.")]
+        public int compressionQuality = 50;
+
+        [HideInInspector]
+        public List<SDFSVGTexturePlatformSettings> platformSettings;
+
+        [Tooltip("Create one Sprite sub-asset cropped to the original SVG viewport.")]
+        public SDFSVGSpriteSettings sprite = new SDFSVGSpriteSettings();
+
+        public override void OnImportAsset(AssetImportContext ctx) {
+            Texture2D texture = null;
+            Sprite spriteAsset = null;
+            try {
+                if (!File.Exists(ctx.assetPath)) {
+                    ctx.LogImportError($"UniMSDF import failed: source file not found at '{ctx.assetPath}'.");
+                    return;
+                }
+
+                EnsurePlatformSettings();
+                SDFType resolvedType = ResolveType(ctx.assetPath);
+                ResolvedSDFSVGTextureSettings textureSettings =
+                    SDFSVGTextureSettingsResolver.Resolve(
+                        platformSettings, ctx.selectedBuildTarget, resolvedType);
+                MSDFGenerationResult result = MSDFGenerator.GenerateWithLayout(new GeneratorConfig {
+                    sdfType = resolvedType,
+                    graphicsFormat = GraphicsFormatUtility.GetGraphicsFormat(
+                        textureSettings.generationFormat, false),
+                    distanceRange = new UniMSDF.MSDFGenCSharp.Range(distanceRangeLower, distanceRangeUpper),
+                    maxTextureSize = textureSettings.maxTextureSize,
+                    resizeAlgorithm = ToResizeAlgorithm(textureSettings.resizeAlgorithm),
+                    scale = scale,
+                    mipmap = mipmap,
+                    powerOfTwoStrategy = powerOfTwoStrategy,
+                    overlapSupport = overlapSupport,
+                    errorCorrection = errorCorrection,
+                    edgeColoring = edgeColoring,
+                    edgeColoringAngleThreshold = edgeColoringAngleThreshold,
+                    edgeColoringSeed = edgeColoringSeed,
+                }, File.ReadAllText(ctx.assetPath));
+                texture = result.texture;
+
+                texture.name = Path.GetFileNameWithoutExtension(ctx.assetPath);
+                if (textureSettings.compressionFormat.HasValue) {
+                    EditorUtility.CompressTexture(
+                        texture,
+                        textureSettings.compressionFormat.Value,
+                        textureSettings.compressionQuality);
+                }
+
+                if (sprite != null && sprite.createSprite) {
+                    spriteAsset = SDFSVGSpriteFactory.Create(
+                        texture,
+                        result.viewportRect,
+                        GetSpriteName(ctx.assetPath),
+                        sprite
+                    );
+                    ctx.AddObjectToAsset("MainSprite", spriteAsset);
+                }
+                ctx.AddObjectToAsset("MainTexture", texture);
+                ctx.SetMainObject(texture);
+            } catch (Exception ex) {
+                if (spriteAsset != null) DestroyImmediate(spriteAsset);
+                if (texture != null) DestroyImmediate(texture);
+                ctx.LogImportError(
+                    $"UniMSDF failed to import '{ctx.assetPath}' as distance texture: " +
+                    $"{ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        internal SDFType ResolveType(string assetPath) =>
+            ResolveType(useSuffixDefault, sdfType, assetPath);
+
+        public static SDFType ResolveType(bool useSuffix, SDFType explicitType, string assetPath) {
+            if (!useSuffix)
+                return explicitType;
+            if (assetPath.EndsWith(".sdf.svg", StringComparison.OrdinalIgnoreCase))
+                return SDFType.SDF;
+            if (assetPath.EndsWith(".msdf.svg", StringComparison.OrdinalIgnoreCase))
+                return SDFType.MSDF;
+            throw new ArgumentException(
+                $"'{assetPath}' is not a compound UniMSDF asset. Rename it to .sdf.svg or .msdf.svg, " +
+                "or disable Use Suffix Default to import an explicitly configured mode.",
+                nameof(assetPath));
+        }
+
+        public static bool IsSupportedPath(string assetPath) =>
+            assetPath.EndsWith(".sdf.svg", StringComparison.OrdinalIgnoreCase) ||
+            assetPath.EndsWith(".msdf.svg", StringComparison.OrdinalIgnoreCase);
+
+        public static string GetSpriteName(string assetPath) {
+            string name = Path.GetFileName(assetPath);
+            const string sdfSuffix = ".sdf.svg";
+            const string msdfSuffix = ".msdf.svg";
+            if (name.EndsWith(sdfSuffix, StringComparison.OrdinalIgnoreCase))
+                return name.Substring(0, name.Length - sdfSuffix.Length);
+            if (name.EndsWith(msdfSuffix, StringComparison.OrdinalIgnoreCase))
+                return name.Substring(0, name.Length - msdfSuffix.Length);
+            return Path.GetFileNameWithoutExtension(name);
+        }
+
+        internal static TextureFormat GetGenerationFormat(TextureFormat requestedFormat, SDFType type) {
+            if (!GraphicsFormatUtility.IsCompressedFormat(requestedFormat))
+                return requestedFormat;
+
+            return MSDFGenerator.RequiredChannelCount(type) == 1 ? TextureFormat.R8 : TextureFormat.RGBA32;
+        }
+
+        internal void EnsurePlatformSettings() =>
+            SDFSVGTextureSettingsResolver.EnsureProfiles(ref platformSettings, textureFormat, compressionQuality);
+
+        private static MSDFResizeAlgorithm ToResizeAlgorithm(TextureResizeAlgorithm algorithm) =>
+            algorithm == TextureResizeAlgorithm.Bilinear ? MSDFResizeAlgorithm.Bilinear : MSDFResizeAlgorithm.Mitchell;
+    }
+
+}

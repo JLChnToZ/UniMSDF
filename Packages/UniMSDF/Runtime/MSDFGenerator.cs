@@ -1,0 +1,252 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Xml;
+using UnityEngine;
+using UnityEngine.Pool;
+using UnityEngine.Experimental.Rendering;
+using Unity.Mathematics;
+using Unity.Collections;
+using UniMSDF.MSDFGenCSharp;
+
+using static Unity.Mathematics.math;
+
+namespace UniMSDF {
+    
+    public static class MSDFGenerator {
+        public static Texture2D Generate(GeneratorConfig config, string svgData) =>
+            GenerateWithLayout(config, svgData).texture;
+
+        public static MSDFGenerationResult GenerateWithLayout(GeneratorConfig config, string svgData) {
+            ValidateConfig(config);
+            using var shape = SVGToShapeConverter.Convert(svgData, out var originalSize, Allocator.TempJob);
+            if (!isfinite(originalSize.x) || !isfinite(originalSize.y) || originalSize.x <= 0f || originalSize.y <= 0f)
+                throw new InvalidOperationException("SVG does not define a valid positive size. Provide width/height or a valid viewBox.");
+
+            float2 scaledSize = originalSize * config.scale;
+            var sourceTextureSize = new Vector2Int(
+                Mathf.CeilToInt(scaledSize.x),
+                Mathf.CeilToInt(scaledSize.y));
+            if (sourceTextureSize.x <= 0 || sourceTextureSize.y <= 0)
+                throw new InvalidOperationException("Resolved texture size must be greater than 0.");
+
+            switch (config.powerOfTwoStrategy) {
+                case PowerOfTwoStrategy.NextWithPadding:
+                    sourceTextureSize.x = Mathf.NextPowerOfTwo(sourceTextureSize.x);
+                    sourceTextureSize.y = Mathf.NextPowerOfTwo(sourceTextureSize.y);
+                    break;
+                case PowerOfTwoStrategy.NextStretch:
+                    sourceTextureSize.x = Mathf.NextPowerOfTwo(sourceTextureSize.x);
+                    sourceTextureSize.y = Mathf.NextPowerOfTwo(sourceTextureSize.y);
+                    // Applied when constructing the base projection below.
+                    break;
+            }
+            if (sourceTextureSize.x > SystemInfo.maxTextureSize || sourceTextureSize.y > SystemInfo.maxTextureSize)
+                throw new InvalidOperationException(
+                    $"Resolved texture size {sourceTextureSize.x}x{sourceTextureSize.y} exceeds this platform's maximum of {SystemInfo.maxTextureSize}.");
+            var textureSize = ResolveOutputSize(
+                sourceTextureSize, config.maxTextureSize, config.powerOfTwoStrategy);
+            float outputScale = min(
+                (float)textureSize.x / sourceTextureSize.x,
+                (float)textureSize.y / sourceTextureSize.y);
+            float2 imageScale = config.powerOfTwoStrategy == PowerOfTwoStrategy.NextStretch ?
+                new float2(sourceTextureSize.x, sourceTextureSize.y) / originalSize :
+                float2(config.scale);
+            var baseProjection = new Projection(
+                imageScale,
+                config.powerOfTwoStrategy == PowerOfTwoStrategy.NextWithPadding ?
+                    0.5f * (new float2(sourceTextureSize.x, sourceTextureSize.y) - scaledSize) :
+                    float2(0));
+            Rect viewportRect = new Rect(
+                baseProjection.translate.x * textureSize.x / sourceTextureSize.x,
+                baseProjection.translate.y * textureSize.y / sourceTextureSize.y,
+                originalSize.x * imageScale.x * textureSize.x / sourceTextureSize.x,
+                originalSize.y * imageScale.y * textureSize.y / sourceTextureSize.y);
+            ClampRectToTexture(ref viewportRect, textureSize);
+            var baseTextureSize = textureSize;
+            var graphicsFormat = GraphicsFormatUtility.GetLinearFormat(config.graphicsFormat);
+            MSDFBitmapPacker.ValidateFormat(graphicsFormat, RequiredChannelCount(config.sdfType));
+            var texture = new Texture2D(
+                textureSize.x,
+                textureSize.y,
+                graphicsFormat,
+                config.mipmap ? TextureCreationFlags.MipChain : TextureCreationFlags.None
+            ) {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+            };
+            try {
+                int mipLevel = 0;
+                while (true) {
+                    bool resizingBase = mipLevel == 0 &&
+                        (textureSize != sourceTextureSize);
+                    var generationSize = resizingBase ? sourceTextureSize : textureSize;
+                    float2 mipFactor = new float2(
+                        (float)generationSize.x / sourceTextureSize.x,
+                        (float)generationSize.y / sourceTextureSize.y);
+                    var projection = new Projection(
+                        baseProjection.scale * mipFactor,
+                        baseProjection.translate * mipFactor);
+                    var transformation = new SDFTransformation(projection, config.distanceRange);
+                    using var bmp = new NativeFloatBitmap(
+                        generationSize.x,
+                        generationSize.y,
+                        RequiredChannelCount(config.sdfType),
+                        Allocator.TempJob
+                    );
+                    switch (config.sdfType) {
+                        case SDFType.SDF: MsdfGen.ScheduleGenerateSDF(bmp, shape, transformation, config.ToSdfConfig()).Complete(); break;
+                        case SDFType.PSDF: MsdfGen.ScheduleGeneratePSDF(bmp, shape, transformation, config.ToSdfConfig()).Complete(); break;
+                        case SDFType.MSDF: MsdfGen.ScheduleGenerateMSDF(bmp, shape, transformation, config.ToMsdfConfig(config.edgeColoringSeed)).Complete(); break;
+                        case SDFType.MTSDF: MsdfGen.ScheduleGenerateMTSDF(bmp, shape, transformation, config.ToMsdfConfig(config.edgeColoringSeed)).Complete(); break;
+                    }
+                    NativeFloatBitmap resized = default;
+                    bool ownsResized = false;
+                    try {
+                        NativeFloatBitmap pixels = bmp;
+                        if (resizingBase) {
+                            resized = MSDFBitmapPacker.Resize(
+                                bmp, textureSize.x, textureSize.y, config.resizeAlgorithm);
+                            pixels = resized;
+                            ownsResized = true;
+                        }
+                        MSDFBitmapPacker.SetPixels(texture, pixels, mipLevel);
+                    } finally {
+                        if (ownsResized) resized.Dispose();
+                    }
+                    if (!config.mipmap || mipLevel + 1 >= texture.mipmapCount) break;
+                    textureSize.x = max(1, textureSize.x >> 1);
+                    textureSize.y = max(1, textureSize.y >> 1);
+                    ++mipLevel;
+                }
+                texture.Apply(false, false);
+                return new MSDFGenerationResult(
+                    texture, originalSize, baseTextureSize, viewportRect, outputScale);
+            } catch {
+                DestroyImmediate(texture);
+                throw;
+            }
+        }
+
+        public static int RequiredChannelCount(SDFType type) => type switch {
+            SDFType.SDF or SDFType.PSDF => 1,
+            SDFType.MSDF => 3,
+            SDFType.MTSDF => 4,
+            _ => throw new ArgumentOutOfRangeException(nameof(type)),
+        };
+
+        private static void ValidateConfig(GeneratorConfig config) {
+            if (config == null) throw new ArgumentNullException(nameof(config));
+            if (!isfinite(config.scale) || config.scale <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(config.scale), "Scale must be finite and greater than 0.");
+            if (!isfinite(config.distanceRange.lower) || !isfinite(config.distanceRange.upper) ||
+                config.distanceRange.upper <= config.distanceRange.lower)
+                throw new ArgumentOutOfRangeException(nameof(config.distanceRange), "Distance range must be finite and have upper > lower.");
+            if (!isfinite(config.edgeColoringAngleThreshold))
+                throw new ArgumentOutOfRangeException(nameof(config.edgeColoringAngleThreshold));
+            if (config.maxTextureSize < 0)
+                throw new ArgumentOutOfRangeException(
+                    nameof(config.maxTextureSize), "Maximum texture size cannot be negative.");
+        }
+
+        private static Vector2Int ResolveOutputSize(
+            Vector2Int sourceSize,
+            int maxTextureSize,
+            PowerOfTwoStrategy powerOfTwoStrategy) {
+            if (maxTextureSize <= 0 ||
+                (sourceSize.x <= maxTextureSize && sourceSize.y <= maxTextureSize))
+                return sourceSize;
+            float factor = min(1f, (float)maxTextureSize / max(sourceSize.x, sourceSize.y));
+            int width = max(1, (int)floor(sourceSize.x * factor));
+            int height = max(1, (int)floor(sourceSize.y * factor));
+            if (powerOfTwoStrategy != PowerOfTwoStrategy.None) {
+                width = PreviousPowerOfTwo(min(width, maxTextureSize));
+                height = PreviousPowerOfTwo(min(height, maxTextureSize));
+            }
+            return new Vector2Int(width, height);
+        }
+
+        private static int PreviousPowerOfTwo(int value) {
+            value = max(1, value);
+            int result = Mathf.NextPowerOfTwo(value);
+            return result > value ? result >> 1 : result;
+        }
+
+        private static void ClampRectToTexture(ref Rect rect, Vector2Int textureSize) {
+            float left = clamp(rect.xMin, 0f, textureSize.x);
+            float bottom = clamp(rect.yMin, 0f, textureSize.y);
+            float right = clamp(rect.xMax, left, textureSize.x);
+            float top = clamp(rect.yMax, bottom, textureSize.y);
+            rect = new Rect(left, bottom, right - left, top - bottom);
+        }
+
+        private static void DestroyImmediate(Texture2D texture) => UnityEngine.Object.DestroyImmediate(texture);
+    }
+
+    public enum PowerOfTwoStrategy {
+        None,
+        NextWithPadding,
+        NextStretch,
+    }
+
+    public enum SDFType {
+        SDF,
+        PSDF,
+        MSDF,
+        MTSDF,
+    }
+
+    public enum MSDFResizeAlgorithm {
+        Bilinear,
+        Mitchell,
+    }
+
+    public readonly struct MSDFGenerationResult {
+        public readonly Texture2D texture;
+        public readonly float2 originalViewportSize;
+        public readonly Vector2Int textureSize;
+        public readonly Rect viewportRect;
+        public readonly float outputScale;
+
+        public MSDFGenerationResult(
+            Texture2D texture,
+            float2 originalViewportSize,
+            Vector2Int textureSize,
+            Rect viewportRect,
+            float outputScale) {
+            this.texture = texture;
+            this.originalViewportSize = originalViewportSize;
+            this.textureSize = textureSize;
+            this.viewportRect = viewportRect;
+            this.outputScale = outputScale;
+        }
+    }
+
+    public class GeneratorConfig {
+        public SDFType sdfType;
+        public GraphicsFormat graphicsFormat;
+        public float scale;
+        /// <summary>Signed distances, in shape coordinates, mapped to normalized texture values.</summary>
+        public UniMSDF.MSDFGenCSharp.Range distanceRange = new UniMSDF.MSDFGenCSharp.Range(4f);
+        public bool mipmap;
+        public int maxTextureSize;
+        public MSDFResizeAlgorithm resizeAlgorithm = MSDFResizeAlgorithm.Mitchell;
+        public PowerOfTwoStrategy powerOfTwoStrategy;
+        public bool overlapSupport;
+        public ErrorCorrectionConfig errorCorrection;
+        public EdgeColoringStrategy edgeColoring;
+        public float edgeColoringAngleThreshold;
+        public ulong edgeColoringSeed;
+
+        internal MSDFGeneratorConfig ToMsdfConfig(ulong seed) => new MSDFGeneratorConfig(
+            overlapSupport,
+            errorCorrection,
+            edgeColoring,
+            edgeColoringAngleThreshold,
+            seed
+        );
+
+        internal SDFGeneratorConfig ToSdfConfig() => new SDFGeneratorConfig(overlapSupport);
+    }
+}
