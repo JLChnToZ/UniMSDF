@@ -9,10 +9,10 @@ ScriptedImporter:
   assetBundleVariant: 
   script: {fileID: 11500000, guid: f98bd18fc06dc3147b6c4cc9b219ccdc, type: 3}
   useSuffixDefault: 1
-  sdfType: 1
+  sdfType: 2
   textureFormat: 4
-  distanceRangeLower: -2
-  distanceRangeUpper: 2
+  distanceRangeLower: -5
+  distanceRangeUpper: 5
   scale: 1.2
   mipmap: 0
   powerOfTwoStrategy: 1

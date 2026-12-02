@@ -13,7 +13,7 @@ ScriptedImporter:
   textureFormat: 4
   distanceRangeLower: -2
   distanceRangeUpper: 2
-  scale: 1
+  scale: 2
   mipmap: 0
   powerOfTwoStrategy: 1
   overlapSupport: 1
@@ -32,7 +32,7 @@ ScriptedImporter:
     maxTextureSize: 2048
     resizeAlgorithm: 0
     format: 4
-    textureCompression: 0
+    textureCompression: 1
     compressionQuality: 50
     crunchedCompression: 0
   - name: Standalone

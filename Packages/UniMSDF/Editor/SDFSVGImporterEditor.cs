@@ -50,8 +50,7 @@ namespace UniMSDF {
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Distance Texture", EditorStyles.boldLabel);
             DrawPlatformSettings();
-            Property(nameof(SDFSVGImporter.distanceRangeLower), "Distance Range Min");
-            Property(nameof(SDFSVGImporter.distanceRangeUpper), "Distance Range Max");
+            DrawDistanceRange();
             Property(nameof(SDFSVGImporter.scale), "Scale");
             Property(nameof(SDFSVGImporter.powerOfTwoStrategy), "Power-of-Two Sizing");
             Property(nameof(SDFSVGImporter.mipmap), "Generate Mipmaps");
@@ -211,12 +210,30 @@ namespace UniMSDF {
                 GraphicsFormatUtility.IsCompressedFormat(textureFormat);
         }
 
+        private void DrawDistanceRange() {
+            EditorGUILayout.LabelField(Content("distanceRange", "Distance Range", "Lower and upper bounds for the distance field."));
+            float labelWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = labelWidth * 0.5F;
+            using (new EditorGUI.IndentLevelScope())
+            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUI.IndentLevelScope(1 - EditorGUI.indentLevel)) {
+                using var distanceRangeLower = serializedObject.FindProperty(nameof(SDFSVGImporter.distanceRangeLower));
+                using var distanceRangeUpper = serializedObject.FindProperty(nameof(SDFSVGImporter.distanceRangeUpper));
+                EditorGUILayout.PropertyField(distanceRangeLower, Content("distanceRangeLower", "Min"));
+                EditorGUILayout.PropertyField(distanceRangeUpper, Content("distanceRangeUpper", "Max"));
+            }
+            EditorGUIUtility.labelWidth = labelWidth;
+        }
+
         private void DrawSpriteBorder(SerializedProperty border) {
             Vector4 value = border.vector4Value;
             EditorGUILayout.LabelField(Content("spriteBorder", "Border", "Nine-slice border in cropped texture pixels."));
+            float labelWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = labelWidth * 0.5F;
             EditorGUI.BeginChangeCheck();
             using (new EditorGUI.IndentLevelScope()) {
-                using (new EditorGUILayout.HorizontalScope()) {
+                using (new EditorGUILayout.HorizontalScope())
+                using (new EditorGUI.IndentLevelScope(1 - EditorGUI.indentLevel)) {
                     value.x = EditorGUILayout.FloatField(
                         Content("spriteBorderLeft", "Left"), value.x
                     );
@@ -224,7 +241,8 @@ namespace UniMSDF {
                         Content("spriteBorderRight", "Right"), value.z
                     );
                 }
-                using (new EditorGUILayout.HorizontalScope()) {
+                using (new EditorGUILayout.HorizontalScope())
+                using (new EditorGUI.IndentLevelScope(1 - EditorGUI.indentLevel)) {
                     value.y = EditorGUILayout.FloatField(
                         Content("spriteBorderBottom", "Bottom"), value.y
                     );
@@ -240,10 +258,11 @@ namespace UniMSDF {
                     Mathf.Max(0f, value.z),
                     Mathf.Max(0f, value.w));
             }
+            EditorGUIUtility.labelWidth = labelWidth;
         }
 
         private void Property(string name, string label) {
-            var property = serializedObject.FindProperty(name);
+            using var property = serializedObject.FindProperty(name);
             string cacheKey = "property." + name;
             EditorGUILayout.PropertyField(
                 property,

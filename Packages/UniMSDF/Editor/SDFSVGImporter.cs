@@ -10,6 +10,9 @@ using UnityEngine.Experimental.Rendering;
 namespace UniMSDF {
     [ScriptedImporter(4, "sdf.svg", AllowCaching = true)]
     public class SDFSVGImporter : ScriptedImporter {
+        static Shader previewShader;
+        static Material previewMaterial;
+
         [Tooltip("Derive the default mode from .sdf.svg or .msdf.svg. The explicit mode is still used when this is disabled.")]
         public bool useSuffixDefault = true;
 
@@ -61,7 +64,7 @@ namespace UniMSDF {
         public SDFSVGSpriteSettings sprite = new SDFSVGSpriteSettings();
 
         public override void OnImportAsset(AssetImportContext ctx) {
-            Texture2D texture = null;
+            Texture2D texture = null, thumb = null;
             Sprite spriteAsset = null;
             try {
                 if (!File.Exists(ctx.assetPath)) {
@@ -100,6 +103,10 @@ namespace UniMSDF {
                         textureSettings.compressionQuality);
                 }
 
+                thumb = GenerateThumb(texture, result.viewportRect);
+                ctx.AddObjectToAsset("MainTexture", texture, thumb);
+                ctx.SetMainObject(texture);
+
                 if (sprite != null && sprite.createSprite) {
                     spriteAsset = SDFSVGSpriteFactory.Create(
                         texture,
@@ -109,11 +116,10 @@ namespace UniMSDF {
                     );
                     ctx.AddObjectToAsset("MainSprite", spriteAsset);
                 }
-                ctx.AddObjectToAsset("MainTexture", texture);
-                ctx.SetMainObject(texture);
             } catch (Exception ex) {
                 if (spriteAsset != null) DestroyImmediate(spriteAsset);
                 if (texture != null) DestroyImmediate(texture);
+                if (thumb != null) DestroyImmediate(thumb);
                 ctx.LogImportError(
                     $"UniMSDF failed to import '{ctx.assetPath}' as distance texture: " +
                     $"{ex.GetType().Name}: {ex.Message}");
@@ -163,6 +169,35 @@ namespace UniMSDF {
 
         private static MSDFResizeAlgorithm ToResizeAlgorithm(TextureResizeAlgorithm algorithm) =>
             algorithm == TextureResizeAlgorithm.Bilinear ? MSDFResizeAlgorithm.Bilinear : MSDFResizeAlgorithm.Mitchell;
-    }
 
+        private static Texture2D GenerateThumb(Texture2D source, Rect rect) {
+            const int thumbSize = 16;
+            if (previewMaterial == null) {
+                if (previewShader == null) previewShader = Shader.Find("Unlit/MSDF Preview");
+                previewMaterial = new Material(previewShader);
+            }
+            var material = previewMaterial;
+            float width = rect.width;
+            float height = rect.height;
+            if (width > height) {
+                height *= thumbSize / width;
+                width = thumbSize;
+            } else {
+                width *= thumbSize / height;
+                height = thumbSize;
+            }
+            float scaleX = width / rect.width;
+            float scaleY = height / rect.height;
+            var renderTexture = RenderTexture.GetTemporary(Mathf.CeilToInt(source.width * scaleX), Mathf.CeilToInt(source.height * scaleY));
+            var previous = RenderTexture.active;
+            RenderTexture.active = renderTexture;
+            Graphics.Blit(source, renderTexture, material);
+            var result = new Texture2D(Mathf.CeilToInt(width), Mathf.CeilToInt(height), TextureFormat.RGBA32, false);
+            result.ReadPixels(new Rect(rect.x * scaleX, rect.y * scaleY, width, height), 0, 0);
+            result.Apply();
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(renderTexture);
+            return result;
+        }
+    }
 }
