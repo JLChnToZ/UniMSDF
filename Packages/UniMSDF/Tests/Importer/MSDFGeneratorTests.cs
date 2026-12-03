@@ -37,10 +37,11 @@ namespace UniMSDF.Tests {
             }
         }
 
-        [Test]
-        public void Generate_RegeneratesEveryMipAtExpectedDimensions() {
+        [TestCase(SDFMipFilter.Box)]
+        [TestCase(SDFMipFilter.Kaiser)]
+        public void Generate_CreatesFilteredMipsAtExpectedDimensions(SDFMipFilter filter) {
             GeneratorConfig config = CreateConfig(SDFType.MSDF);
-            config.mipmap = true;
+            config.mipmapFilter = filter;
 
             Texture2D texture = MSDFGenerator.Generate(config, Svg);
             try {
@@ -52,6 +53,25 @@ namespace UniMSDF.Tests {
                 }
             } finally {
                 Object.DestroyImmediate(texture);
+            }
+        }
+
+        [Test]
+        public void Generate_BoxAndKaiserProduceDifferentMipPixels() {
+            GeneratorConfig boxConfig = CreateConfig(SDFType.SDF);
+            boxConfig.mipmapFilter = SDFMipFilter.Box;
+            GeneratorConfig kaiserConfig = CreateConfig(SDFType.SDF);
+            kaiserConfig.mipmapFilter = SDFMipFilter.Kaiser;
+
+            Texture2D boxTexture = MSDFGenerator.Generate(boxConfig, Svg);
+            Texture2D kaiserTexture = MSDFGenerator.Generate(kaiserConfig, Svg);
+            try {
+                CollectionAssert.AreNotEqual(
+                    boxTexture.GetPixels(1),
+                    kaiserTexture.GetPixels(1));
+            } finally {
+                Object.DestroyImmediate(boxTexture);
+                Object.DestroyImmediate(kaiserTexture);
             }
         }
 
@@ -148,7 +168,7 @@ namespace UniMSDF.Tests {
                 "<path d='M2 2H30V30H2Z'/></svg>";
             GeneratorConfig config = CreateConfig(SDFType.MSDF);
             config.maxTextureSize = 8;
-            config.mipmap = true;
+            config.mipmapFilter = SDFMipFilter.Box;
 
             Texture2D texture = MSDFGenerator.Generate(config, largeSvg);
             try {
@@ -206,7 +226,7 @@ namespace UniMSDF.Tests {
             graphicsFormat = GraphicsFormat.R8G8B8A8_UNorm,
             distanceRange = new DistanceRange(-2f, 2f),
             scale = 1f,
-            mipmap = false,
+            mipmapFilter = SDFMipFilter.None,
             maxTextureSize = 0,
             powerOfTwoStrategy = PowerOfTwoStrategy.None,
             overlapSupport = true,

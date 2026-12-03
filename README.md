@@ -8,7 +8,7 @@ UniMSDF is a Unity package that imports specially named SVG files as signed dist
 - Supports SDF, PSDF, MSDF, and MTSDF generation.
 - Produces linear Unity textures with platform-specific format and compression settings.
 - Supports Default, Standalone, Android, and iPhone texture profiles.
-- Supports power-of-two padding, mipmaps, maximum dimensions, and Bilinear/Mitchell resizing.
+- Supports power-of-two padding, None/Box/Kaiser mipmap filtering, maximum dimensions, and Bilinear/Mitchell resizing.
 - Optionally creates a single Sprite cropped to the original SVG viewport.
 
 ## Repository layout
@@ -23,8 +23,8 @@ The package is embedded at `Packages/UniMSDF`, so it is already available in thi
 To use it in another project:
 
 1. Add the `Packages/UniMSDF` directory to a Unity project using the Package Manager, or copy it into that project's `Packages` directory.
-2. Rename an SVG source to `.sdf.svg` or `.msdf.svg`.
-3. Select the asset in Unity and configure its importer settings.
+2. Rename an SVG source to `.sdf.svg` or `.msdf.svg`; the suffix selects the default generation mode.
+3. Select the asset in Unity to override the generation mode if needed and configure its importer settings.
 
 See the [package README](Packages/UniMSDF/README.md) for supported distance modes, texture settings, Sprite output, SVG scope, and shader sampling.
 

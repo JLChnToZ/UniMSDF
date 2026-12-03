@@ -6,7 +6,7 @@ UniMSDF generates signed distance-field textures from SVG assets in managed C#. 
 
 - `.sdf.svg` defaults to SDF generation.
 - `.msdf.svg` defaults to MSDF generation.
-- The importer inspector can override the default with SDF, PSDF, MSDF, or MTSDF.
+- The importer inspector keeps a Generation Mode dropdown initialized from the filename; it can be overridden with SDF, PSDF, MSDF, or MTSDF.
 - Ordinary `.svg` assets are not claimed by UniMSDF.
 
 The shared generator defaults follow the reference msdfgen defaults where the
@@ -18,7 +18,9 @@ default scale of `1`; changing the scale does not automatically rescale this
 source-unit range.
 
 The importer preserves the SVG viewport without power-of-two padding by
-default and does not generate mipmaps. Unlike the CLI's default `64x64` output
+default and does not generate mipmaps. The Mipmap Filter dropdown offers None,
+Box, and Kaiser; Box and Kaiser generate each lower mip from the complete source
+frame using the selected downsampling filter. Unlike the CLI's default `64x64` output
 canvas, the importer sizes its texture from the SVG viewport. Platform max-size
 limits, format/compression profiles, and Sprite sub-assets are Unity-specific
 features rather than direct msdfgen CLI settings.
@@ -67,7 +69,7 @@ The zero contour is at `0.5`. The configured lower and upper signed-distance lim
 
 ## Sizing
 
-Power-of-two padding is optional and disabled by default; when enabled, it preserves aspect ratio. Stretch mode explicitly changes the projection on each axis. With mipmaps enabled, each mip is regenerated from the complete source frame rather than only a crop of the base level.
+Power-of-two padding is optional and disabled by default; when enabled, it preserves aspect ratio. Stretch mode explicitly changes the projection on each axis. With Box or Kaiser mip filtering enabled, each lower mip is generated from the complete source frame at the preceding level's resolution, then downsampled using the selected filter rather than only cropping the base level.
 
 Maximum-size reductions are performed on normalized floating-point distance data before quantization and compression. This preserves the contour more accurately than downscaling encoded texture bytes.
 

@@ -11,11 +11,11 @@ ScriptedImporter:
   useSuffixDefault: 1
   sdfType: 2
   textureFormat: 4
-  distanceRangeLower: -5
-  distanceRangeUpper: 5
-  scale: 1
+  distanceRangeLower: -1
+  distanceRangeUpper: 1
+  scale: 2.65
   mipmap: 0
-  powerOfTwoStrategy: 1
+  powerOfTwoStrategy: 0
   overlapSupport: 1
   errorCorrection:
     errorCorrectionMode: 2

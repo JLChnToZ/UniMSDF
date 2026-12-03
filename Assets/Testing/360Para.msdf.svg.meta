@@ -13,9 +13,9 @@ ScriptedImporter:
   textureFormat: 4
   distanceRangeLower: -1
   distanceRangeUpper: 1
-  scale: 1
+  scale: 7.5
   mipmap: 0
-  powerOfTwoStrategy: 0
+  powerOfTwoStrategy: 1
   overlapSupport: 1
   errorCorrection:
     errorCorrectionMode: 2
@@ -26,9 +26,41 @@ ScriptedImporter:
   edgeColoringAngleThreshold: 3
   edgeColoringSeed: 0
   compressionQuality: 50
-  platformSettings: []
+  platformSettings:
+  - name: Default
+    overridden: 1
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    format: 4
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+  - name: Standalone
+    overridden: 0
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    format: 4
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+  - name: Android
+    overridden: 0
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    format: 4
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+  - name: iPhone
+    overridden: 0
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    format: 4
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
   sprite:
-    createSprite: 0
+    createSprite: 1
     pixelsPerUnit: 100
     meshType: 1
     extrude: 1

@@ -27,6 +27,7 @@ namespace UniMSDF.Tests {
                 Assert.That(importer.distanceRangeUpper, Is.EqualTo(1f));
                 Assert.That(importer.scale, Is.EqualTo(1f));
                 Assert.That(importer.mipmap, Is.False);
+                Assert.That(importer.mipmapFilter, Is.EqualTo(SDFMipFilter.None));
                 Assert.That(importer.powerOfTwoStrategy,
                     Is.EqualTo(PowerOfTwoStrategy.None));
                 Assert.That(importer.overlapSupport, Is.True);
@@ -66,6 +67,16 @@ namespace UniMSDF.Tests {
             Assert.That(
                 SDFSVGImporter.ResolveType(false, SDFType.PSDF, "icon.svg"),
                 Is.EqualTo(SDFType.PSDF));
+        }
+
+        [Test]
+        public void ResolveMipFilter_MapsLegacyEnabledMipmapsToBox() {
+            Assert.That(
+                SDFSVGImporter.ResolveMipFilter(true, SDFMipFilter.None),
+                Is.EqualTo(SDFMipFilter.Box));
+            Assert.That(
+                SDFSVGImporter.ResolveMipFilter(true, SDFMipFilter.Kaiser),
+                Is.EqualTo(SDFMipFilter.Kaiser));
         }
 
         [TestCase("icon.svg")]

@@ -11,11 +11,11 @@ ScriptedImporter:
   useSuffixDefault: 1
   sdfType: 2
   textureFormat: 4
-  distanceRangeLower: -5
-  distanceRangeUpper: 5
-  scale: 1
+  distanceRangeLower: -1
+  distanceRangeUpper: 1
+  scale: 2.65
   mipmap: 0
-  powerOfTwoStrategy: 1
+  powerOfTwoStrategy: 0
   overlapSupport: 1
   errorCorrection:
     errorCorrectionMode: 2
@@ -62,7 +62,7 @@ ScriptedImporter:
   sprite:
     createSprite: 1
     pixelsPerUnit: 100
-    meshType: 0
+    meshType: 1
     extrude: 1
     alignment: 0
     customPivot: {x: 0.5, y: 0.5}

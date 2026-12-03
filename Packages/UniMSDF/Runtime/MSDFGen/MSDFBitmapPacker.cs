@@ -37,6 +37,40 @@ namespace UniMSDF.MSDFGenCSharp {
             }
         }
 
+        public static NativeFloatBitmap ResizeMip(
+            NativeFloatBitmap source,
+            int width,
+            int height,
+            SDFMipFilter filter,
+            Allocator allocator = Allocator.TempJob) {
+            if (width <= 0 || height <= 0)
+                throw new ArgumentOutOfRangeException(nameof(width), "Resize dimensions must be positive.");
+            if (width > source.width || height > source.height)
+                throw new ArgumentException("Mipmap resizing cannot increase bitmap dimensions.");
+            if (filter != SDFMipFilter.Box && filter != SDFMipFilter.Kaiser)
+                throw new ArgumentOutOfRangeException(nameof(filter), "A mipmap filter must be Box or Kaiser.");
+            if (filter == SDFMipFilter.Kaiser)
+                return ResizeKaiser(source, width, height, allocator);
+
+            var result = new NativeFloatBitmap(width, height, source.channels, allocator);
+            try {
+                float scaleX = (float)source.width / width;
+                float scaleY = (float)source.height / height;
+                for (int y = 0; y < height; ++y) {
+                    for (int x = 0; x < width; ++x) {
+                        for (int channel = 0; channel < source.channels; ++channel) {
+                            result[x, y, channel] =
+                                SampleBox(source, x, y, channel, scaleX, scaleY);
+                        }
+                    }
+                }
+                return result;
+            } catch {
+                result.Dispose();
+                throw;
+            }
+        }
+
         public static bool CanPack(GraphicsFormat format, int logicalChannels) {
             if (logicalChannels < 1 || logicalChannels > 4 ||
                 GraphicsFormatUtility.IsCompressedFormat(format) ||
@@ -143,6 +177,140 @@ namespace UniMSDF.MSDFGenCSharp {
                 lerp(source[x0, y0, channel], source[x1, y0, channel], tx),
                 lerp(source[x0, y1, channel], source[x1, y1, channel], tx),
                 ty);
+        }
+
+        private static float SampleBox(
+            NativeFloatBitmap source,
+            int x,
+            int y,
+            int channel,
+            float scaleX,
+            float scaleY) {
+            float left = x * scaleX;
+            float right = (x + 1) * scaleX;
+            float bottom = y * scaleY;
+            float top = (y + 1) * scaleY;
+            float total = 0f;
+            for (int sy = (int)floor(bottom); sy < (int)ceil(top); ++sy) {
+                float weightY = min(top, sy + 1f) - max(bottom, sy);
+                for (int sx = (int)floor(left); sx < (int)ceil(right); ++sx) {
+                    float weightX = min(right, sx + 1f) - max(left, sx);
+                    total += source[sx, sy, channel] * weightX * weightY;
+                }
+            }
+            return total / (scaleX * scaleY);
+        }
+
+        private static NativeFloatBitmap ResizeKaiser(
+            NativeFloatBitmap source,
+            int width,
+            int height,
+            Allocator allocator) {
+            NativeFloatBitmap intermediate = default;
+            NativeFloatBitmap result = default;
+            try {
+                intermediate = new NativeFloatBitmap(
+                    width, source.height, source.channels, allocator);
+                result = new NativeFloatBitmap(width, height, source.channels, allocator);
+                KaiserKernel[] horizontalKernels =
+                    CreateKaiserKernels(source.width, width);
+                KaiserKernel[] verticalKernels =
+                    CreateKaiserKernels(source.height, height);
+
+                for (int y = 0; y < source.height; ++y) {
+                    for (int x = 0; x < width; ++x) {
+                        KaiserKernel kernel = horizontalKernels[x];
+                        for (int channel = 0; channel < source.channels; ++channel) {
+                            float value = 0f;
+                            for (int tap = 0; tap < kernel.weights.Length; ++tap)
+                                value += source[kernel.start + tap, y, channel] *
+                                    kernel.weights[tap];
+                            intermediate[x, y, channel] = value;
+                        }
+                    }
+                }
+
+                for (int y = 0; y < height; ++y) {
+                    KaiserKernel kernel = verticalKernels[y];
+                    for (int x = 0; x < width; ++x) {
+                        for (int channel = 0; channel < source.channels; ++channel) {
+                            float value = 0f;
+                            for (int tap = 0; tap < kernel.weights.Length; ++tap)
+                                value += intermediate[x, kernel.start + tap, channel] *
+                                    kernel.weights[tap];
+                            result[x, y, channel] = value;
+                        }
+                    }
+                }
+                return result;
+            } catch {
+                if (result.data.IsCreated) result.Dispose();
+                throw;
+            } finally {
+                if (intermediate.data.IsCreated) intermediate.Dispose();
+            }
+        }
+
+        private static KaiserKernel[] CreateKaiserKernels(
+            int sourceSize,
+            int destinationSize) {
+            var kernels = new KaiserKernel[destinationSize];
+            float scale = max(1f, (float)sourceSize / destinationSize);
+            float support = 3f * scale;
+            for (int destination = 0; destination < destinationSize; ++destination) {
+                float center = (destination + 0.5f) * sourceSize / destinationSize;
+                int start = max(0, (int)ceil(center - support - 0.5f));
+                int end = min(sourceSize - 1, (int)floor(center + support - 0.5f));
+                var weights = new float[end - start + 1];
+                float total = 0f;
+                for (int sourceIndex = start; sourceIndex <= end; ++sourceIndex) {
+                    float distance =
+                        (sourceIndex + 0.5f - center) / scale;
+                    float weight = KaiserWeight(distance);
+                    weights[sourceIndex - start] = weight;
+                    total += weight;
+                }
+                if (total != 0f) {
+                    for (int index = 0; index < weights.Length; ++index)
+                        weights[index] /= total;
+                }
+                kernels[destination] = new KaiserKernel(start, weights);
+            }
+            return kernels;
+        }
+
+        private static float KaiserWeight(float distance) {
+            const float support = 3f;
+            const float beta = 4f;
+            float normalized = abs(distance) / support;
+            if (normalized >= 1f) return 0f;
+            float argument = beta * sqrt(1f - normalized * normalized);
+            float window = ModifiedBesselI0(argument) / ModifiedBesselI0(beta);
+            float scaledDistance = distance * Mathf.PI;
+            float sinc = abs(scaledDistance) < 0.000001f ?
+                1f : (float)(Math.Sin(scaledDistance) / scaledDistance);
+            return sinc * window;
+        }
+
+        private readonly struct KaiserKernel {
+            public readonly int start;
+            public readonly float[] weights;
+
+            public KaiserKernel(int start, float[] weights) {
+                this.start = start;
+                this.weights = weights;
+            }
+        }
+
+        private static float ModifiedBesselI0(float value) {
+            float halfSquared = value * value * 0.25f;
+            float term = 1f;
+            float sum = 1f;
+            for (int index = 1; index <= 12; ++index) {
+                term *= halfSquared / (index * index);
+                sum += term;
+            }
+            return sum;
         }
 
         private static float SampleMitchell(

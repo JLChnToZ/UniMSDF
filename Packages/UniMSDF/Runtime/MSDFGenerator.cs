@@ -65,13 +65,15 @@ namespace UniMSDF {
                 originalSize.y * imageScale.y * textureSize.y / sourceTextureSize.y);
             ClampRectToTexture(ref viewportRect, textureSize);
             var baseTextureSize = textureSize;
+            SDFMipFilter mipmapFilter = config.mipmapFilter == SDFMipFilter.None && config.mipmap ?
+                SDFMipFilter.Box : config.mipmapFilter;
             var graphicsFormat = GraphicsFormatUtility.GetLinearFormat(config.graphicsFormat);
             MSDFBitmapPacker.ValidateFormat(graphicsFormat, RequiredChannelCount(config.sdfType));
             var texture = new Texture2D(
                 textureSize.x,
                 textureSize.y,
                 graphicsFormat,
-                config.mipmap ? TextureCreationFlags.MipChain : TextureCreationFlags.None
+                mipmapFilter != SDFMipFilter.None ? TextureCreationFlags.MipChain : TextureCreationFlags.None
             ) {
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear,
@@ -81,7 +83,14 @@ namespace UniMSDF {
                 while (true) {
                     bool resizingBase = mipLevel == 0 &&
                         (textureSize != sourceTextureSize);
-                    var generationSize = resizingBase ? sourceTextureSize : textureSize;
+                    bool filteringMip = mipLevel > 0 && mipmapFilter != SDFMipFilter.None;
+                    var generationSize = resizingBase ?
+                        sourceTextureSize :
+                        filteringMip ?
+                            new Vector2Int(
+                                max(1, texture.width >> (mipLevel - 1)),
+                                max(1, texture.height >> (mipLevel - 1))) :
+                            textureSize;
                     float2 mipFactor = new float2(
                         (float)generationSize.x / sourceTextureSize.x,
                         (float)generationSize.y / sourceTextureSize.y);
@@ -110,12 +119,17 @@ namespace UniMSDF {
                                 bmp, textureSize.x, textureSize.y, config.resizeAlgorithm);
                             pixels = resized;
                             ownsResized = true;
+                        } else if (filteringMip) {
+                            resized = MSDFBitmapPacker.ResizeMip(
+                                bmp, textureSize.x, textureSize.y, mipmapFilter);
+                            pixels = resized;
+                            ownsResized = true;
                         }
                         MSDFBitmapPacker.SetPixels(texture, pixels, mipLevel);
                     } finally {
                         if (ownsResized) resized.Dispose();
                     }
-                    if (!config.mipmap || mipLevel + 1 >= texture.mipmapCount) break;
+                    if (mipmapFilter == SDFMipFilter.None || mipLevel + 1 >= texture.mipmapCount) break;
                     textureSize.x = max(1, textureSize.x >> 1);
                     textureSize.y = max(1, textureSize.y >> 1);
                     ++mipLevel;
@@ -148,6 +162,8 @@ namespace UniMSDF {
             if (config.maxTextureSize < 0)
                 throw new ArgumentOutOfRangeException(
                     nameof(config.maxTextureSize), "Maximum texture size cannot be negative.");
+            if (!Enum.IsDefined(typeof(SDFMipFilter), config.mipmapFilter))
+                throw new ArgumentOutOfRangeException(nameof(config.mipmapFilter));
         }
 
         private static Vector2Int ResolveOutputSize(
@@ -202,6 +218,12 @@ namespace UniMSDF {
         Mitchell,
     }
 
+    public enum SDFMipFilter {
+        None,
+        Box,
+        Kaiser,
+    }
+
     public readonly struct MSDFGenerationResult {
         public readonly Texture2D texture;
         public readonly float2 originalViewportSize;
@@ -229,6 +251,8 @@ namespace UniMSDF {
         public float scale;
         /// <summary>Signed distances, in shape coordinates, mapped to normalized texture values.</summary>
         public UniMSDF.MSDFGenCSharp.Range distanceRange = new UniMSDF.MSDFGenCSharp.Range(4f);
+        public SDFMipFilter mipmapFilter;
+        // Retained for callers compiled against the earlier boolean mipmap setting.
         public bool mipmap;
         public int maxTextureSize;
         public MSDFResizeAlgorithm resizeAlgorithm = MSDFResizeAlgorithm.Mitchell;

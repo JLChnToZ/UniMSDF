@@ -8,15 +8,16 @@ using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 
 namespace UniMSDF {
-    [ScriptedImporter(5, "sdf.svg", AllowCaching = true)]
+    [ScriptedImporter(6, "sdf.svg", AllowCaching = true)]
     public class SDFSVGImporter : ScriptedImporter {
         static Shader previewShader;
         static Material previewMaterial;
 
-        [Tooltip("Derive the default mode from .sdf.svg or .msdf.svg. The explicit mode is still used when this is disabled.")]
+        [HideInInspector]
+        [Tooltip("Legacy serialization for filename-default mode and explicit generation-mode overrides.")]
         public bool useSuffixDefault = true;
 
-        [Tooltip("Explicit generation mode. This value is ignored while Use Suffix Default is enabled.")]
+        [Tooltip("Generation mode override. The filename selects the default mode unless a different mode is selected in the inspector.")]
         public SDFType sdfType = SDFType.MSDF;
 
         [Tooltip("Uncompressed distance texture format, or a block-compressed target to apply after valid distance data has been generated.")]
@@ -32,8 +33,12 @@ namespace UniMSDF {
         [Tooltip("Texture texels per SVG source-coordinate unit, before power-of-two framing.")]
         public float scale = 1;
 
-        [Tooltip("Generate mip levels while preserving the complete source framing at every level.")]
+        [HideInInspector]
+        // Retained to migrate importer settings serialized before the filter dropdown.
         public bool mipmap;
+
+        [Tooltip("Mipmap generation and downsampling filter. None disables mipmaps.")]
+        public SDFMipFilter mipmapFilter = SDFMipFilter.None;
 
         [Tooltip("How dimensions rounded to power-of-two values affect geometry.")]
         public PowerOfTwoStrategy powerOfTwoStrategy = PowerOfTwoStrategy.None;
@@ -85,7 +90,7 @@ namespace UniMSDF {
                     maxTextureSize = textureSettings.maxTextureSize,
                     resizeAlgorithm = ToResizeAlgorithm(textureSettings.resizeAlgorithm),
                     scale = scale,
-                    mipmap = mipmap,
+                    mipmapFilter = ResolveMipFilter(mipmap, mipmapFilter),
                     powerOfTwoStrategy = powerOfTwoStrategy,
                     overlapSupport = overlapSupport,
                     errorCorrection = errorCorrection,
@@ -129,6 +134,12 @@ namespace UniMSDF {
         internal SDFType ResolveType(string assetPath) =>
             ResolveType(useSuffixDefault, sdfType, assetPath);
 
+        public static SDFMipFilter ResolveMipFilter(
+            bool legacyMipmap,
+            SDFMipFilter selectedFilter) =>
+            selectedFilter == SDFMipFilter.None && legacyMipmap ?
+                SDFMipFilter.Box : selectedFilter;
+
         public static SDFType ResolveType(bool useSuffix, SDFType explicitType, string assetPath) {
             if (!useSuffix)
                 return explicitType;
@@ -137,8 +148,7 @@ namespace UniMSDF {
             if (assetPath.EndsWith(".msdf.svg", StringComparison.OrdinalIgnoreCase))
                 return SDFType.MSDF;
             throw new ArgumentException(
-                $"'{assetPath}' is not a compound UniMSDF asset. Rename it to .sdf.svg or .msdf.svg, " +
-                "or disable Use Suffix Default to import an explicitly configured mode.",
+                $"'{assetPath}' is not a compound UniMSDF asset. Rename it to .sdf.svg or .msdf.svg.",
                 nameof(assetPath));
         }
 

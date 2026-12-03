@@ -26,26 +26,12 @@ namespace UniMSDF {
         public override void OnInspectorGUI() {
             serializedObject.Update();
 
-            var useSuffix = serializedObject.FindProperty(nameof(SDFSVGImporter.useSuffixDefault));
             var importer = (SDFSVGImporter)target;
             EditorGUILayout.HelpBox(
-                "UniMSDF claims only compound .sdf.svg and .msdf.svg assets. The filename selects SDF or MSDF unless Use Suffix Default is disabled.",
+                "UniMSDF claims only compound .sdf.svg and .msdf.svg assets. The filename selects the default generation mode; choose another mode below to override it.",
                 MessageType.Info
             );
-            EditorGUILayout.PropertyField(useSuffix, Content(
-                "useSuffix", "Use Filename Suffix",
-                "Select SDF for .sdf.svg and MSDF for .msdf.svg."
-            ));
-            if (useSuffix.boolValue) using (new EditorGUI.DisabledScope(true))
-                EditorGUILayout.EnumPopup(
-                    Content(
-                        "generationMode",
-                        "Generation Mode",
-                        "Resolved from the .sdf.svg or .msdf.svg filename."),
-                    importer.ResolveType(importer.assetPath)
-                );
-            else
-                Property(nameof(SDFSVGImporter.sdfType), "Generation Mode");
+            DrawGenerationMode(importer);
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Distance Texture", EditorStyles.boldLabel);
@@ -53,7 +39,7 @@ namespace UniMSDF {
             DrawDistanceRange();
             Property(nameof(SDFSVGImporter.scale), "Scale");
             Property(nameof(SDFSVGImporter.powerOfTwoStrategy), "Power-of-Two Sizing");
-            Property(nameof(SDFSVGImporter.mipmap), "Generate Mipmaps");
+            DrawMipmapFilter();
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Sprite", EditorStyles.boldLabel);
@@ -74,6 +60,48 @@ namespace UniMSDF {
 
             serializedObject.ApplyModifiedProperties();
             ApplyRevertGUI();
+        }
+
+        private void DrawGenerationMode(SDFSVGImporter importer) {
+            SerializedProperty useSuffixDefault = serializedObject.FindProperty(
+                nameof(SDFSVGImporter.useSuffixDefault));
+            SerializedProperty sdfType = serializedObject.FindProperty(
+                nameof(SDFSVGImporter.sdfType));
+            SDFType defaultType = SDFSVGImporter.ResolveType(
+                true, SDFType.MSDF, importer.assetPath);
+            SDFType selectedType = useSuffixDefault.boolValue ?
+                defaultType : (SDFType)sdfType.enumValueIndex;
+
+            EditorGUI.BeginChangeCheck();
+            selectedType = (SDFType)EditorGUILayout.EnumPopup(
+                Content(
+                    "generationMode",
+                    "Generation Mode",
+                    "Defaults to SDF for .sdf.svg or MSDF for .msdf.svg. Selecting a different mode overrides the filename default."),
+                selectedType
+            );
+            if (EditorGUI.EndChangeCheck()) {
+                sdfType.enumValueIndex = (int)selectedType;
+                useSuffixDefault.boolValue = selectedType == defaultType;
+            }
+        }
+
+        private void DrawMipmapFilter() {
+            SerializedProperty mipmap = serializedObject.FindProperty(
+                nameof(SDFSVGImporter.mipmap));
+            SerializedProperty mipmapFilter = serializedObject.FindProperty(
+                nameof(SDFSVGImporter.mipmapFilter));
+            if (mipmap.boolValue && mipmapFilter.enumValueIndex == (int)SDFMipFilter.None) {
+                mipmapFilter.enumValueIndex = (int)SDFMipFilter.Box;
+                mipmap.boolValue = false;
+            }
+            EditorGUILayout.PropertyField(
+                mipmapFilter,
+                Content(
+                    "mipmapFilter",
+                    "Mipmap Filter",
+                    "None disables mipmaps. Box and Kaiser generate mip levels with the selected downsampling filter.")
+            );
         }
 
         private void DrawSpriteSettings() {
