@@ -4,7 +4,6 @@ using static Unity.Mathematics.math;
 
 namespace UniMSDF.MSDFGenCSharp {
     internal static class ConvergentCurveOrdering {
-        private const float DeconvergeOvershoot = 1.11111111111111111f;
         internal const float CornerDotEpsilon = 0.000001f;
 
         private static void SimplifyDegenerateCurve(Span<float2> pts, int offset, ref EdgeSegmentType order) {

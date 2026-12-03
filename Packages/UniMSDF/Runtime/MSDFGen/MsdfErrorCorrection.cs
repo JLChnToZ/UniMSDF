@@ -35,14 +35,6 @@ namespace UniMSDF.MSDFGenCSharp {
         // Physical row index in stencil/bitmap for a given logical y
         private readonly int PhysRow(int logY, bool invY) => invY ? height - 1 - logY : logY;
 
-        // Get a pixel's 3-channel data at logical (x, logY)
-        private static void GetPixel(NativeFloatBitmap sdf, int x, int logY, bool invY, Span<float> result) {
-            int physRow = invY ? sdf.height - 1 - logY : logY;
-            int idx = sdf.PixelIndex(x, physRow);
-            for (int c = 0; c < 3 && c < sdf.channels; c++)
-                result[c] = sdf.data[idx + c];
-        }
-
         // Returns the median of 3 floats
         private static float Med(ReadOnlySpan<float> p) => MathUtils.Median(p[0], p[1], p[2]);
 
