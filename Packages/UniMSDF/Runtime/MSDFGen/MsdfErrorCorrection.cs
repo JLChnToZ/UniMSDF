@@ -261,12 +261,13 @@ namespace UniMSDF.MSDFGenCSharp {
                         sdf, invY, c, pf, shapeCoord, sdfCoord, texelSize, in finder, transformation.distanceMapping, minImproveRatio, oldMSD
                     );
 
-                    bool hasL = x > 0; bool hasBel = physRow > 0;
-                    bool hasR2 = x < width - 1; bool hasT2 = physRow < height - 1;
+                    bool hasL = x > 0; bool hasBel = logY > 0;
+                    bool hasR2 = x < width - 1; bool hasT2 = logY < height - 1;
+                    int rowB = hasBel ? PhysRow(logY - 1, invY) : 0, rowT = hasT2 ? PhysRow(logY + 1, invY) : 0;
                     if (hasL) GetPixel3(sdf, x - 1, physRow, l2);
-                    if (hasBel) GetPixel3(sdf, x, physRow - 1, b2);
+                    if (hasBel) GetPixel3(sdf, x, rowB, b2);
                     if (hasR2) GetPixel3(sdf, x + 1, physRow, r2);
-                    if (hasT2) GetPixel3(sdf, x, physRow + 1, t2);
+                    if (hasT2) GetPixel3(sdf, x, rowT, t2);
 
                     bool hasError =
                         (hasL && HasLinearArtifactShape(in checker, cm, c, l2, float2(-1f, 0f), hSpan)) ||
@@ -274,10 +275,10 @@ namespace UniMSDF.MSDFGenCSharp {
                         (hasR2 && HasLinearArtifactShape(in checker, cm, c, r2, float2(1f, 0f), hSpan)) ||
                         (hasT2 && HasLinearArtifactShape(in checker, cm, c, t2, float2(0f, 1f), vSpan));
                     if (!hasError) {
-                        if (!hasError && hasL && hasBel) { GetPixel3(sdf, x - 1, physRow - 1, nb); hasError = HasDiagonalArtifactShape(in checker, cm, c, l2, b2, nb, float2(-1f, -1f), dSpan); }
-                        if (!hasError && hasR2 && hasBel) { GetPixel3(sdf, x + 1, physRow - 1, nb); hasError = HasDiagonalArtifactShape(in checker, cm, c, r2, b2, nb, float2(1f, -1f), dSpan); }
-                        if (!hasError && hasL && hasT2) { GetPixel3(sdf, x - 1, physRow + 1, nb); hasError = HasDiagonalArtifactShape(in checker, cm, c, l2, t2, nb, float2(-1f, 1f), dSpan); }
-                        if (!hasError && hasR2 && hasT2) { GetPixel3(sdf, x + 1, physRow + 1, nb); hasError = HasDiagonalArtifactShape(in checker, cm, c, r2, t2, nb, float2(1f, 1f), dSpan); }
+                        if (!hasError && hasL && hasBel) { GetPixel3(sdf, x - 1, rowB, nb); hasError = HasDiagonalArtifactShape(in checker, cm, c, l2, b2, nb, float2(-1f, -1f), dSpan); }
+                        if (!hasError && hasR2 && hasBel) { GetPixel3(sdf, x + 1, rowB, nb); hasError = HasDiagonalArtifactShape(in checker, cm, c, r2, b2, nb, float2(1f, -1f), dSpan); }
+                        if (!hasError && hasL && hasT2) { GetPixel3(sdf, x - 1, rowT, nb); hasError = HasDiagonalArtifactShape(in checker, cm, c, l2, t2, nb, float2(-1f, 1f), dSpan); }
+                        if (!hasError && hasR2 && hasT2) { GetPixel3(sdf, x + 1, rowT, nb); hasError = HasDiagonalArtifactShape(in checker, cm, c, r2, t2, nb, float2(1f, 1f), dSpan); }
                     }
                     if (hasError)
                         s[physRow * width + x] |= StencilFlags.Error;

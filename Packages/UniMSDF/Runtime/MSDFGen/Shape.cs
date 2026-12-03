@@ -132,7 +132,7 @@ namespace UniMSDF.MSDFGenCSharp {
         /// to conform to the non-zero winding rule.
         /// </summary>
         public void OrientContours(Allocator allocator = Allocator.Temp) {
-            const float Ratio = 0.5f * (1.7320508075688772935f - 1f); // (sqrt(5)-1)/2 ≈ 0.618
+            const float Ratio = 0.5f * (2.2360679774997896964f - 1f); // (sqrt(5)-1)/2 ≈ 0.618
             int n = this.contours.Length;
             using var orientations = new NativeArray<int>(n, allocator);
             using var intersections = new NativeList<IntersectionRecord>(16, allocator);

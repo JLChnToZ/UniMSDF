@@ -65,7 +65,7 @@ namespace UniMSDF.MSDFGenCSharp {
 
             int s = 1;
             if (!a1.IsZero()) {
-                (b1, a2, b2, a3, b3) = (a1, b2, a3, b3, b2);
+                (b1, a2, b2, a3, b3) = (a1, b2, a2, b3, a3);
                 s = -1;
             }
 

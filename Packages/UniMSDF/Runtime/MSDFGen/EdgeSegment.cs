@@ -241,22 +241,23 @@ namespace UniMSDF.MSDFGenCSharp {
         // ── DistanceToPerpendicularDistance ───────────────────────────────────────
 
         public readonly void DistanceToPerpendicularDistance(ref SignedDistance distance, float2 origin, float param) {
-            if (param < 0)
-                DistanceToPerpendicularDistanceStep(ref distance, origin, 0);
-            else if (param > 1)
-                DistanceToPerpendicularDistanceStep(ref distance, origin, 1);
+            if (param < 0) {
+                float2 dir = Direction(0).NormalizeNoZero();
+                float2 aq = origin - Point(0);
+                if (dot(aq, dir) < 0)
+                    ApplyPerpendicular(ref distance, MathUtils.Cross(aq, dir));
+            } else if (param > 1) {
+                float2 dir = Direction(1).NormalizeNoZero();
+                float2 bq = origin - Point(1);
+                if (dot(bq, dir) > 0)
+                    ApplyPerpendicular(ref distance, MathUtils.Cross(bq, dir));
+            }
         }
 
-        private readonly void DistanceToPerpendicularDistanceStep(ref SignedDistance distance, float2 origin, float param) {
-            float2 dir = Direction(param).NormalizeNoZero();
-            float2 aq = origin - Point(param);
-            float ts = dot(aq, dir);
-            if (ts < 0) {
-                float perpendicularDistance = MathUtils.Cross(aq, dir);
-                if (abs(perpendicularDistance) <= abs(distance.distance)) {
-                    distance.distance = perpendicularDistance;
-                    distance.dot = 0;
-                }
+        private static void ApplyPerpendicular(ref SignedDistance distance, float perpendicularDistance) {
+            if (abs(perpendicularDistance) <= abs(distance.distance)) {
+                distance.distance = perpendicularDistance;
+                distance.dot = 0;
             }
         }
 

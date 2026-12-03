@@ -61,8 +61,13 @@ namespace UniMSDF.MSDFGenCSharp {
         float minPositivePerpendicularDistance;
         EdgeSegment nearEdge;
         float nearEdgeParam;
+        bool initialized;
 
         public void Reset(in float delta) {
+            if (!initialized) {
+                minTrueDistance = new SignedDistance(-float.MaxValue, 0f);
+                initialized = true;
+            }
             minTrueDistance.distance += MathUtils.NonZeroSign(minTrueDistance.distance) * delta;
             minNegativePerpendicularDistance = -abs(minTrueDistance.distance);
             minPositivePerpendicularDistance = abs(minTrueDistance.distance);
@@ -101,6 +106,11 @@ namespace UniMSDF.MSDFGenCSharp {
         }
 
         public void Merge(in PerpendicularDistanceSelectorCore other) {
+            if (!other.initialized) return;
+            if (!initialized) {
+                minTrueDistance = new SignedDistance(-float.MaxValue, 0f);
+                initialized = true;
+            }
             if (other.minTrueDistance < minTrueDistance) {
                 minTrueDistance = other.minTrueDistance;
                 nearEdge = other.nearEdge;
@@ -160,12 +170,12 @@ namespace UniMSDF.MSDFGenCSharp {
 
                 float2 ap = p - edge.Point(0);
                 float2 bp = p - edge.Point(1);
-                float2 aDir = normalize(edge.Direction(0));
-                float2 bDir = normalize(edge.Direction(1));
-                float2 prevDir = normalize(prevEdge.Direction(1));
-                float2 nextDir = normalize(nextEdge.Direction(0));
-                float add = dot(ap, normalize(prevDir + aDir));
-                float bdd = -dot(bp, normalize(bDir + nextDir));
+                float2 aDir = edge.Direction(0).NormalizeAllowZero();
+                float2 bDir = edge.Direction(1).NormalizeAllowZero();
+                float2 prevDir = prevEdge.Direction(1).NormalizeAllowZero();
+                float2 nextDir = nextEdge.Direction(0).NormalizeAllowZero();
+                float add = dot(ap, (prevDir + aDir).NormalizeAllowZero());
+                float bdd = -dot(bp, (bDir + nextDir).NormalizeAllowZero());
                 if (add > 0) {
                     float pd = distance.distance;
                     if (PerpendicularDistanceSelectorCore.GetPerpendicularDistance(ref pd, ap, -aDir))
@@ -217,12 +227,12 @@ namespace UniMSDF.MSDFGenCSharp {
 
             float2 ap = p - edge.Point(0);
             float2 bp = p - edge.Point(1);
-            float2 aDir = normalize(edge.Direction(0));
-            float2 bDir = normalize(edge.Direction(1));
-            float2 prevDir = normalize(prevEdge.Direction(1));
-            float2 nextDir = normalize(nextEdge.Direction(0));
-            float add = dot(ap, normalize(prevDir + aDir));
-            float bdd = -dot(bp, normalize(bDir + nextDir));
+            float2 aDir = edge.Direction(0).NormalizeAllowZero();
+            float2 bDir = edge.Direction(1).NormalizeAllowZero();
+            float2 prevDir = prevEdge.Direction(1).NormalizeAllowZero();
+            float2 nextDir = nextEdge.Direction(0).NormalizeAllowZero();
+            float add = dot(ap, (prevDir + aDir).NormalizeAllowZero());
+            float bdd = -dot(bp, (bDir + nextDir).NormalizeAllowZero());
             if (add > 0) {
                 float pd = distance.distance;
                 if (PerpendicularDistanceSelectorCore.GetPerpendicularDistance(ref pd, ap, -aDir)) {

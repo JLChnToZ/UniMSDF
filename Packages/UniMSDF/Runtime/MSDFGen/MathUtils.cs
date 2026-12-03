@@ -28,6 +28,11 @@ namespace UniMSDF.MSDFGenCSharp {
         /// <summary>
         /// Returns the normalized vector.
         /// </summary>
+        public static float2 NormalizeAllowZero(this float2 v) {
+            float lenSq = lengthsq(v);
+            return lenSq != 0f ? v * rsqrt(lenSq) : float2(0f);
+        }
+
         public static float2 NormalizeNoZero(this float2 v) {
             float lenSq = lengthsq(v);
             if (lenSq != 0f) return v * rsqrt(lenSq);

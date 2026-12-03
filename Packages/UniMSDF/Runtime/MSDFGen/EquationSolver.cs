@@ -110,6 +110,7 @@ namespace UniMSDF.MSDFGenCSharp {
         public static int SolveCubic(Span<float> x, float a, float b, float c, float d) {
             if (a != 0) {
                 float bn = b / a, cn = c / a, dn = d / a;
+                if (abs(bn) >= 1e6f) return SolveQuadratic(x, b, c, d);
                 return SolveCubicNormed(x, bn, cn, dn);
             }
             return SolveQuadratic(x, b, c, d);
@@ -119,7 +120,7 @@ namespace UniMSDF.MSDFGenCSharp {
         public static int SolveCubic(out float x0, out float x1, out float x2, float a, float b, float c, float d) {
             if (a != 0) {
                 float bn = b / a, cn = c / a, dn = d / a;
-                return SolveCubicNormedOut(out x0, out x1, out x2, bn, cn, dn);
+                if (abs(bn) < 1e6f) return SolveCubicNormedOut(out x0, out x1, out x2, bn, cn, dn);
             }
             x2 = 0;
             return SolveQuadratic(out x0, out x1, b, c, d);

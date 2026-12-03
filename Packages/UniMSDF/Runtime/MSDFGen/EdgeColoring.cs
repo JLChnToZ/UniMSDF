@@ -27,7 +27,7 @@ namespace UniMSDF.MSDFGenCSharp {
         }
 
         private static int SymmetricalTrichotomy(int position, int n) =>
-            (int)(3 + 2.875F * position / (n - 1) - 1.4375F + 0.5F) - 3;
+            (3 * position + 1) / n - 1;
 
         private static int SeedExtract2(ref ulong seed) { int v = (int)(seed & 1); seed >>= 1; return v; }
         private static int SeedExtract3(ref ulong seed) { int v = (int)(seed % 3); seed /= 3; return v; }
