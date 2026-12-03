@@ -71,7 +71,7 @@ namespace UniMSDF.MSDFGenCSharp {
             int components = (int)GraphicsFormatUtility.GetComponentCount(format);
             int bytesPerComponent = checked((int)GraphicsFormatUtility.GetBlockSize(format)) / components;
             if (bytesPerComponent == 1) {
-                using var packed = Pack<byte>(bitmap, components, v => (byte)round(255f * saturate(v)));
+                using var packed = Pack<byte>(bitmap, components, PixelFloatToByte);
                 texture.SetPixelData(packed, mipLevel);
             } else if (bytesPerComponent == 2) {
                 if (GraphicsFormatUtility.IsFloatFormat(format)) {
@@ -120,6 +120,9 @@ namespace UniMSDF.MSDFGenCSharp {
                 throw new InvalidOperationException("Distance field generation produced a NaN or infinite pixel.");
             return value;
         }
+
+        private static byte PixelFloatToByte(float value) =>
+            unchecked((byte)~(int)(255.5f - 255f * saturate(value)));
 
         private static float SampleBilinear(
             NativeFloatBitmap source,

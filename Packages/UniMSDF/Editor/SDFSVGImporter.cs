@@ -8,7 +8,7 @@ using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 
 namespace UniMSDF {
-    [ScriptedImporter(4, "sdf.svg", AllowCaching = true)]
+    [ScriptedImporter(5, "sdf.svg", AllowCaching = true)]
     public class SDFSVGImporter : ScriptedImporter {
         static Shader previewShader;
         static Material previewMaterial;
@@ -23,20 +23,20 @@ namespace UniMSDF {
         public TextureFormat textureFormat = TextureFormat.RGBA32;
 
         [Tooltip("Lower signed-distance limit in source units. It must be finite and smaller than the upper limit.")]
-        public float distanceRangeLower = -2f;
+        public float distanceRangeLower = -1f;
 
         [Tooltip("Upper signed-distance limit in source units. It must be finite and greater than the lower limit.")]
-        public float distanceRangeUpper = 2f;
+        public float distanceRangeUpper = 1f;
 
         [Min(0.0001f)]
-        [Tooltip("Scale in source-coordinate units per texture texel, before power-of-two framing.")]
+        [Tooltip("Texture texels per SVG source-coordinate unit, before power-of-two framing.")]
         public float scale = 1;
 
         [Tooltip("Generate mip levels while preserving the complete source framing at every level.")]
         public bool mipmap;
 
         [Tooltip("How dimensions rounded to power-of-two values affect geometry.")]
-        public PowerOfTwoStrategy powerOfTwoStrategy = PowerOfTwoStrategy.NextWithPadding;
+        public PowerOfTwoStrategy powerOfTwoStrategy = PowerOfTwoStrategy.None;
 
         [Tooltip("Combine overlapping contours while resolving the signed distance.")]
         public bool overlapSupport = true;
@@ -47,7 +47,7 @@ namespace UniMSDF {
         [Tooltip("Strategy used to assign alternating edge colors.")]
         public EdgeColoringStrategy edgeColoring = EdgeColoringStrategy.Simple;
 
-        [Tooltip("Angle threshold in degrees used by edge-coloring strategies.")]
+        [Tooltip("Angle threshold in radians used by edge-coloring strategies. The reference default is 3 radians.")]
         public float edgeColoringAngleThreshold = 3.0f;
 
         [Tooltip("Deterministic MSDF edge-coloring seed. Zero selects the generator's stable default.")]

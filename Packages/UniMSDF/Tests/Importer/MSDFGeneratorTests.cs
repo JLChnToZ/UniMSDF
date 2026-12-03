@@ -67,6 +67,25 @@ namespace UniMSDF.Tests {
             }
         }
 
+        [Test]
+        public void SetPixels_UsesReferenceFloatToByteQuantization() {
+            using var bitmap = new NativeFloatBitmap(3, 1, 1, Unity.Collections.Allocator.Temp);
+            bitmap[0, 0, 0] = 0f;
+            bitmap[1, 0, 0] = 0.5f;
+            bitmap[2, 0, 0] = 1f;
+            var texture = new Texture2D(3, 1, GraphicsFormat.R8_UNorm, TextureCreationFlags.None);
+            try {
+                MSDFBitmapPacker.SetPixels(texture, bitmap);
+
+                var pixels = texture.GetPixelData<byte>(0);
+                Assert.That(pixels[0], Is.Zero);
+                Assert.That(pixels[1], Is.EqualTo(127));
+                Assert.That(pixels[2], Is.EqualTo(255));
+            } finally {
+                Object.DestroyImmediate(texture);
+            }
+        }
+
         [TestCase(0f)]
         [TestCase(-1f)]
         [TestCase(float.NaN)]

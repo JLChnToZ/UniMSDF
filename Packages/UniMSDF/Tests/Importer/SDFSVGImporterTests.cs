@@ -1,11 +1,56 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using NUnit.Framework;
+using UniMSDF.MSDFGenCSharp;
 using UnityEditor;
 using UnityEngine;
 
 namespace UniMSDF.Tests {
     public sealed class SDFSVGImporterTests {
+        [Test]
+        public void ImportAsset_UsesReferenceDefaultsAndViewportFraming() {
+            const string svg =
+                "<svg xmlns='http://www.w3.org/2000/svg' width='6' height='3'>" +
+                "<path d='M0 0H6V3H0Z'/></svg>";
+            string fileName = $"UniMSDFImporterDefaults-{Guid.NewGuid():N}.sdf.svg";
+            string assetPath = $"Assets/{fileName}";
+            string fullPath = Path.Combine(Application.dataPath, fileName);
+            File.WriteAllText(fullPath, svg);
+            try {
+                AssetDatabase.ImportAsset(
+                    assetPath, ImportAssetOptions.ForceSynchronousImport);
+                var importer = AssetImporter.GetAtPath(assetPath) as SDFSVGImporter;
+                Assert.That(importer, Is.Not.Null);
+                Assert.That(importer.useSuffixDefault, Is.True);
+                Assert.That(importer.distanceRangeLower, Is.EqualTo(-1f));
+                Assert.That(importer.distanceRangeUpper, Is.EqualTo(1f));
+                Assert.That(importer.scale, Is.EqualTo(1f));
+                Assert.That(importer.mipmap, Is.False);
+                Assert.That(importer.powerOfTwoStrategy,
+                    Is.EqualTo(PowerOfTwoStrategy.None));
+                Assert.That(importer.overlapSupport, Is.True);
+                Assert.That(importer.errorCorrection,
+                    Is.EqualTo(ErrorCorrectionConfig.Default));
+                Assert.That(importer.edgeColoring,
+                    Is.EqualTo(EdgeColoringStrategy.Simple));
+                Assert.That(importer.edgeColoringAngleThreshold,
+                    Is.EqualTo(3f));
+                Assert.That(importer.edgeColoringSeed, Is.Zero);
+
+                Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+                Assert.That(texture, Is.Not.Null);
+                Assert.That(texture.width, Is.EqualTo(6));
+                Assert.That(texture.height, Is.EqualTo(3));
+            } finally {
+                AssetDatabase.DeleteAsset(assetPath);
+                if (File.Exists(fullPath))
+                    File.Delete(fullPath);
+                if (File.Exists(fullPath + ".meta"))
+                    File.Delete(fullPath + ".meta");
+            }
+        }
+
         [TestCase("icon.sdf.svg", SDFType.SDF)]
         [TestCase("icon.SDF.SVG", SDFType.SDF)]
         [TestCase("icon.msdf.svg", SDFType.MSDF)]

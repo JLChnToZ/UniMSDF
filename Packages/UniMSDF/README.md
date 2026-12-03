@@ -9,6 +9,20 @@ UniMSDF generates signed distance-field textures from SVG assets in managed C#. 
 - The importer inspector can override the default with SDF, PSDF, MSDF, or MTSDF.
 - Ordinary `.svg` assets are not claimed by UniMSDF.
 
+The shared generator defaults follow the reference msdfgen defaults where the
+importer has an equivalent: scale `1`, signed-distance range `-1..1`, overlap
+support enabled, edge-priority error correction with edge checks, Simple edge
+coloring, a `3`-radian corner threshold, and seed `0`. The default range is in
+SVG source units, so it matches the reference CLI's two-pixel range at the
+default scale of `1`; changing the scale does not automatically rescale this
+source-unit range.
+
+The importer preserves the SVG viewport without power-of-two padding by
+default and does not generate mipmaps. Unlike the CLI's default `64x64` output
+canvas, the importer sizes its texture from the SVG viewport. Platform max-size
+limits, format/compression profiles, and Sprite sub-assets are Unity-specific
+features rather than direct msdfgen CLI settings.
+
 ## Sprite output
 
 Enable **Create Sprite** to import one Sprite sub-asset alongside the Texture2D. The Texture2D remains the main imported object.
@@ -34,6 +48,7 @@ Texture representation is configured with Default, Standalone, Android, and iPho
 - Each profile supports maximum size, Bilinear or Mitchell resizing, format, compression mode, compressor quality, and Crunch where supported.
 - Automatic formats preserve every logical SDF channel. Standalone, Android, and iPhone use target-appropriate compression.
 - Explicit formats that cannot represent the selected SDF mode fail with an import error instead of silently dropping channels.
+- The default max-size limit is 2048 pixels; it only changes output when an SVG exceeds that size.
 
 ## Texture output
 
@@ -52,13 +67,13 @@ The zero contour is at `0.5`. The configured lower and upper signed-distance lim
 
 ## Sizing
 
-Power-of-two padding preserves aspect ratio. Stretch mode explicitly changes the projection on each axis. With mipmaps enabled, each mip is regenerated from the complete source frame rather than only a crop of the base level.
+Power-of-two padding is optional and disabled by default; when enabled, it preserves aspect ratio. Stretch mode explicitly changes the projection on each axis. With mipmaps enabled, each mip is regenerated from the complete source frame rather than only a crop of the base level.
 
 Maximum-size reductions are performed on normalized floating-point distance data before quantization and compression. This preserves the contour more accurately than downscaling encoded texture bytes.
 
 ## SVG scope
 
-The converter currently supports path commands, basic SVG geometry, groups, and affine transforms. Malformed or geometry-empty SVGs are rejected. Text, raster images, external references, masks, filters, paint servers, stroke-to-outline conversion, and arbitrary CSS should not be assumed to behave like a browser renderer.
+The converter currently supports path commands, basic SVG geometry, groups, and affine transforms. Malformed or geometry-empty SVGs are rejected. This managed parser is not a drop-in replacement for the reference source's `loadSvgShape`: reference behavior depends on build configuration, including optional Skia support, so input coverage can differ. This package intentionally retains its documented subset rather than expanding it as part of default-setting alignment. Text, raster images, external references, masks, filters, paint servers, stroke-to-outline conversion, and arbitrary CSS should not be assumed to behave like a browser renderer.
 
 ## Shader sampling
 

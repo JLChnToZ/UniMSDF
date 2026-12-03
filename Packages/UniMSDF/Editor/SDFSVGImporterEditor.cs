@@ -64,7 +64,7 @@ namespace UniMSDF {
             Property(nameof(SDFSVGImporter.overlapSupport), "Overlap Support");
             Property(nameof(SDFSVGImporter.errorCorrection), "Error Correction");
             Property(nameof(SDFSVGImporter.edgeColoring), "Edge Coloring");
-            Property(nameof(SDFSVGImporter.edgeColoringAngleThreshold), "Edge Coloring Angle");
+            Property(nameof(SDFSVGImporter.edgeColoringAngleThreshold), "Edge Coloring Angle (Radians)");
             Property(nameof(SDFSVGImporter.edgeColoringSeed), "Edge Coloring Seed");
 
             EditorGUILayout.HelpBox(

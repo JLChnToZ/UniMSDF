@@ -11,9 +11,9 @@ ScriptedImporter:
   useSuffixDefault: 1
   sdfType: 2
   textureFormat: 4
-  distanceRangeLower: -2
-  distanceRangeUpper: 2
-  scale: 2
+  distanceRangeLower: -1
+  distanceRangeUpper: 1
+  scale: 2.65
   mipmap: 0
   powerOfTwoStrategy: 1
   overlapSupport: 1
@@ -32,7 +32,7 @@ ScriptedImporter:
     maxTextureSize: 2048
     resizeAlgorithm: 0
     format: 4
-    textureCompression: 1
+    textureCompression: 0
     compressionQuality: 50
     crunchedCompression: 0
   - name: Standalone
