@@ -15,6 +15,7 @@ ScriptedImporter:
   distanceRangeUpper: 1
   scale: 2.65
   mipmap: 0
+  mipmapFilter: 0
   powerOfTwoStrategy: 1
   overlapSupport: 1
   errorCorrection:

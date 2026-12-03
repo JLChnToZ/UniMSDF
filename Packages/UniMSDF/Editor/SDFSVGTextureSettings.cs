@@ -21,9 +21,11 @@ namespace UniMSDF {
         public SDFSVGTexturePlatformSettings(string name, bool overridden, TextureFormat legacyFormat, int legacyQuality) {
             this.name = name;
             this.overridden = overridden;
-            format = ToImporterFormat(legacyFormat);
+            format = legacyFormat == SDFSVGImporter.NoLegacyTextureFormat ?
+                TextureImporterFormat.Automatic : ToImporterFormat(legacyFormat);
             compressionQuality = legacyQuality;
-            textureCompression = GraphicsFormatUtility.IsCompressedFormat(legacyFormat) ?
+            textureCompression = legacyFormat != SDFSVGImporter.NoLegacyTextureFormat &&
+                GraphicsFormatUtility.IsCompressedFormat(legacyFormat) ?
                 TextureImporterCompression.Compressed :
                 TextureImporterCompression.Uncompressed;
         }
@@ -100,7 +102,8 @@ namespace UniMSDF {
             SDFSVGTexturePlatformSettings defaultProfile = FindProfile(profiles, DefaultPlatform);
             if (isNewCollection) {
                 // A newly added collection is the old single-profile asset migration.
-                defaultProfile.format = ToImporterFormat(legacyFormat, defaultProfile.format);
+                if (legacyFormat != SDFSVGImporter.NoLegacyTextureFormat)
+                    defaultProfile.format = ToImporterFormat(legacyFormat, defaultProfile.format);
                 defaultProfile.compressionQuality = Mathf.Clamp(legacyQuality, 0, 100);
             }
             defaultProfile.overridden = true;
@@ -202,10 +205,14 @@ namespace UniMSDF {
 
         private static TextureFormat GetAutomaticCompressedFormat(string platformName, int channels, bool crunched) =>
             platformName switch {
+            AndroidPlatform when channels == 3 => crunched ?
+                TextureFormat.ETC_RGB4Crunched : TextureFormat.ETC2_RGB,
             AndroidPlatform => crunched && channels > 1 ?
                 TextureFormat.ETC2_RGBA8Crunched :
                 channels == 1 ? TextureFormat.EAC_R : TextureFormat.ETC2_RGBA8,
-            IPhonePlatform => TextureFormat.PVRTC_RGBA4,
+            IPhonePlatform => channels == 3 ? TextureFormat.PVRTC_RGB4 : TextureFormat.PVRTC_RGBA4,
+            StandalonePlatform or _ when channels == 3 => crunched ?
+                TextureFormat.DXT1Crunched : TextureFormat.DXT1,
             StandalonePlatform or _ => crunched ?
                 channels == 1 ? TextureFormat.DXT1Crunched : TextureFormat.DXT5Crunched :
                 channels == 1 ? TextureFormat.BC4 : TextureFormat.BC7,

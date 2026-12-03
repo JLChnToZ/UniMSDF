@@ -174,11 +174,14 @@ namespace UniMSDF.MSDFGenCSharp {
         /// <summary>
         /// Schedules parallel MSDF generation followed by error correction.
         /// Returns a <see cref="JobHandle"/> that completes when the bitmap is ready.
+        /// The shape and its nested containers must remain alive and must not be accessed
+        /// by other work until the returned handle completes. Any prior work using the
+        /// shape must be included in <paramref name="dependsOn"/>.
         /// </summary>
         public static JobHandle ScheduleGenerateMSDF(NativeFloatBitmap output, Shape shape, SDFTransformation transformation, MSDFGeneratorConfig? config = null, JobHandle dependsOn = default) {
             if (output.channels != 3) throw new System.ArgumentException("MSDF output must have exactly 3 channels.", nameof(output));
             var mappedConfig = config ?? MSDFGeneratorConfig.Default;
-            GenerateColor(in shape, in mappedConfig);
+            dependsOn = GenerateColorJob(in shape, in mappedConfig, dependsOn);
             if (mappedConfig.overlapSupport)
                 dependsOn = new MsdfGenerateJob<OverlappingContourCombiner<MultiDistanceSelector, float3>, MultiDistanceSelector, float3, MSDFPixelWriter>(
                     shape, output.data, output.width, output.height, output.channels, transformation
@@ -196,11 +199,14 @@ namespace UniMSDF.MSDFGenCSharp {
         /// <summary>
         /// Schedules parallel MTSDF generation followed by error correction.
         /// Returns a <see cref="JobHandle"/> that completes when the bitmap is ready.
+        /// The shape and its nested containers must remain alive and must not be accessed
+        /// by other work until the returned handle completes. Any prior work using the
+        /// shape must be included in <paramref name="dependsOn"/>.
         /// </summary>
         public static JobHandle ScheduleGenerateMTSDF(NativeFloatBitmap output, Shape shape, SDFTransformation transformation, MSDFGeneratorConfig? config = null, JobHandle dependsOn = default) {
             if (output.channels != 4) throw new System.ArgumentException("MTSDF output must have exactly 4 channels.", nameof(output));
             var mappedConfig = config ?? MSDFGeneratorConfig.Default;
-            GenerateColor(in shape, in mappedConfig);
+            dependsOn = GenerateColorJob(in shape, in mappedConfig, dependsOn);
             if (mappedConfig.overlapSupport)
                 dependsOn = new MsdfGenerateJob<OverlappingContourCombiner<MultiAndTrueDistanceSelector, float4>, MultiAndTrueDistanceSelector, float4, MTSDFPixelWriter>(
                     shape, output.data, output.width, output.height, output.channels, transformation

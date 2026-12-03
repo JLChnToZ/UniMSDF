@@ -1,5 +1,7 @@
 using NUnit.Framework;
 using UniMSDF.MSDFGenCSharp;
+using Unity.Collections;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using DistanceRange = UniMSDF.MSDFGenCSharp.Range;
@@ -54,6 +56,74 @@ namespace UniMSDF.Tests {
             } finally {
                 Object.DestroyImmediate(texture);
             }
+        }
+
+        [TestCase(TextureFormat.RGB24, 3)]
+        [TestCase(TextureFormat.RGB48, 6)]
+        public void Generate_MsdfRetainsThreeChannelStorageWithMipmaps(
+            TextureFormat format,
+            int bytesPerPixel) {
+            GeneratorConfig config = CreateConfig(SDFType.MSDF);
+            config.graphicsFormat = GraphicsFormatUtility.GetGraphicsFormat(format, false);
+            config.mipmapFilter = SDFMipFilter.Box;
+
+            Texture2D texture = MSDFGenerator.Generate(config, Svg);
+            try {
+                Assert.That(texture.format, Is.EqualTo(format));
+                Assert.That(texture.mipmapCount, Is.EqualTo(4));
+                for (int mip = 0; mip < texture.mipmapCount; ++mip) {
+                    int size = Mathf.Max(1, 8 >> mip);
+                    Assert.That(texture.GetPixelData<byte>(mip).Length,
+                        Is.EqualTo(size * size * bytesPerPixel));
+                }
+            } finally {
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        [TestCase(SDFType.MSDF, EdgeColoringStrategy.Simple, false)]
+        [TestCase(SDFType.MSDF, EdgeColoringStrategy.ByDistance, false)]
+        [TestCase(SDFType.MSDF, EdgeColoringStrategy.InkTrap, false)]
+        [TestCase(SDFType.MTSDF, EdgeColoringStrategy.Simple, false)]
+        [TestCase(SDFType.MTSDF, EdgeColoringStrategy.ByDistance, false)]
+        [TestCase(SDFType.MTSDF, EdgeColoringStrategy.InkTrap, false)]
+        [TestCase(SDFType.MSDF, EdgeColoringStrategy.Simple, true)]
+        [TestCase(SDFType.MSDF, EdgeColoringStrategy.ByDistance, true)]
+        [TestCase(SDFType.MSDF, EdgeColoringStrategy.InkTrap, true)]
+        public void ScheduleGenerate_ColoringJobsMatchSynchronousGeneration(
+            SDFType type,
+            EdgeColoringStrategy strategy,
+            bool splitEdges) {
+            const string teardrop =
+                "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'>" +
+                "<path d='M4 1 C1 1 1 7 4 7 C4 4 7 1 4 1 Z'/></svg>";
+            string svg = splitEdges ? teardrop : Svg;
+            using var expectedShape = SVGToShapeConverter.Convert(svg, out _, Allocator.TempJob);
+            using var actualShape = SVGToShapeConverter.Convert(svg, out _, Allocator.TempJob);
+            int channels = MSDFGenerator.RequiredChannelCount(type);
+            using var expected = new NativeFloatBitmap(8, 8, channels, Allocator.TempJob);
+            using var actual = new NativeFloatBitmap(8, 8, channels, Allocator.TempJob);
+            var range = new DistanceRange(-2f, 2f);
+            var scale = new float2(1f);
+            var translate = float2.zero;
+            var transformation = new SDFTransformation(new Projection(scale, translate), range);
+            var config = new MSDFGeneratorConfig(
+                edgeColoring: strategy, edgeColoringSeed: 1);
+
+            if (type == SDFType.MSDF) {
+                MsdfGen.GenerateMSDF(expected, expectedShape, range, scale, translate, config);
+                MsdfGen.ScheduleGenerateMSDF(actual, actualShape, transformation, config).Complete();
+            } else {
+                MsdfGen.GenerateMTSDF(expected, expectedShape, range, scale, translate, config);
+                MsdfGen.ScheduleGenerateMTSDF(actual, actualShape, transformation, config).Complete();
+            }
+
+            if (splitEdges) {
+                Assert.That(expectedShape.contours[0].edges.Length, Is.EqualTo(6));
+                Assert.That(actualShape.contours[0].edges.Length, Is.EqualTo(6));
+            }
+            for (int i = 0; i < expected.data.Length; ++i)
+                Assert.That(actual.data[i], Is.EqualTo(expected.data[i]).Within(0.00001f), $"Pixel component {i}");
         }
 
         [Test]

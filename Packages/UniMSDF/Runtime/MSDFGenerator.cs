@@ -69,15 +69,23 @@ namespace UniMSDF {
                 SDFMipFilter.Box : config.mipmapFilter;
             var graphicsFormat = GraphicsFormatUtility.GetLinearFormat(config.graphicsFormat);
             MSDFBitmapPacker.ValidateFormat(graphicsFormat, RequiredChannelCount(config.sdfType));
-            var texture = new Texture2D(
-                textureSize.x,
-                textureSize.y,
-                graphicsFormat,
-                mipmapFilter != SDFMipFilter.None ? TextureCreationFlags.MipChain : TextureCreationFlags.None
-            ) {
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear,
-            };
+            bool generateMipmaps = mipmapFilter != SDFMipFilter.None;
+            Texture2D texture;
+            // The TextureFormat overload permits Unity to upload RGB textures on GPUs
+            // that cannot sample three-component GraphicsFormats directly.
+            if (graphicsFormat == GraphicsFormatUtility.GetGraphicsFormat(TextureFormat.RGB24, false)) {
+                texture = new Texture2D(textureSize.x, textureSize.y, TextureFormat.RGB24, generateMipmaps, true);
+            } else if (graphicsFormat == GraphicsFormatUtility.GetGraphicsFormat(TextureFormat.RGB48, false)) {
+                texture = new Texture2D(textureSize.x, textureSize.y, TextureFormat.RGB48, generateMipmaps, true);
+            } else {
+                texture = new Texture2D(
+                    textureSize.x,
+                    textureSize.y,
+                    graphicsFormat,
+                    generateMipmaps ? TextureCreationFlags.MipChain : TextureCreationFlags.None);
+            }
+            texture.wrapMode = TextureWrapMode.Clamp;
+            texture.filterMode = FilterMode.Bilinear;
             try {
                 int mipLevel = 0;
                 while (true) {

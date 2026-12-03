@@ -52,6 +52,42 @@ namespace UniMSDF.Tests {
             }
         }
 
+        [Test]
+        public void ImportAsset_AutomaticFormatUsesRgbForMsdfAndRgbaForMtsdf() {
+            const string svg =
+                "<svg xmlns='http://www.w3.org/2000/svg' width='6' height='3'>" +
+                "<path d='M0 0H6V3H0Z'/></svg>";
+            string fileName = $"UniMSDFImporterFormats-{Guid.NewGuid():N}.msdf.svg";
+            string assetPath = $"Assets/{fileName}";
+            string fullPath = Path.Combine(Application.dataPath, fileName);
+            File.WriteAllText(fullPath, svg);
+            try {
+                AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
+                var importer = (SDFSVGImporter)AssetImporter.GetAtPath(assetPath);
+                var profile = SDFSVGTextureSettingsResolver.FindProfile(
+                    importer.platformSettings, SDFSVGTextureSettingsResolver.DefaultPlatform);
+                Assert.That(profile.format, Is.EqualTo(TextureImporterFormat.Automatic));
+                Assert.That(
+                    AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath).format,
+                    Is.EqualTo(TextureFormat.RGB24));
+
+                var settings = new SerializedObject(importer);
+                settings.FindProperty(nameof(SDFSVGImporter.useSuffixDefault)).boolValue = false;
+                settings.FindProperty(nameof(SDFSVGImporter.sdfType)).enumValueIndex = (int)SDFType.MTSDF;
+                settings.ApplyModifiedProperties();
+                importer.SaveAndReimport();
+                Assert.That(
+                    AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath).format,
+                    Is.EqualTo(TextureFormat.RGBA32));
+            } finally {
+                AssetDatabase.DeleteAsset(assetPath);
+                if (File.Exists(fullPath))
+                    File.Delete(fullPath);
+                if (File.Exists(fullPath + ".meta"))
+                    File.Delete(fullPath + ".meta");
+            }
+        }
+
         [TestCase("icon.sdf.svg", SDFType.SDF)]
         [TestCase("icon.SDF.SVG", SDFType.SDF)]
         [TestCase("icon.msdf.svg", SDFType.MSDF)]
@@ -159,12 +195,17 @@ namespace UniMSDF.Tests {
                 Is.SameAs(defaultProfile));
         }
 
-        [TestCase(BuildTarget.StandaloneWindows64, TextureFormat.BC7)]
-        [TestCase(BuildTarget.Android, TextureFormat.ETC2_RGBA8)]
-        [TestCase(BuildTarget.iOS, TextureFormat.PVRTC_RGBA4)]
+        [TestCase(BuildTarget.StandaloneWindows64, SDFType.MSDF, TextureFormat.RGB24, TextureFormat.DXT1)]
+        [TestCase(BuildTarget.Android, SDFType.MSDF, TextureFormat.RGB24, TextureFormat.ETC2_RGB)]
+        [TestCase(BuildTarget.iOS, SDFType.MSDF, TextureFormat.RGB24, TextureFormat.PVRTC_RGB4)]
+        [TestCase(BuildTarget.StandaloneWindows64, SDFType.MTSDF, TextureFormat.RGBA32, TextureFormat.BC7)]
+        [TestCase(BuildTarget.Android, SDFType.MTSDF, TextureFormat.RGBA32, TextureFormat.ETC2_RGBA8)]
+        [TestCase(BuildTarget.iOS, SDFType.MTSDF, TextureFormat.RGBA32, TextureFormat.PVRTC_RGBA4)]
         public void Resolve_AutomaticCompressionUsesTargetFormat(
             BuildTarget target,
-            TextureFormat expected) {
+            SDFType type,
+            TextureFormat expectedGeneration,
+            TextureFormat expectedCompression) {
             List<SDFSVGTexturePlatformSettings> profiles = CreateProfiles();
             string name = SDFSVGTextureSettingsResolver.GetPlatformName(target);
             SDFSVGTexturePlatformSettings profile =
@@ -175,10 +216,42 @@ namespace UniMSDF.Tests {
 
             ResolvedSDFSVGTextureSettings resolved =
                 SDFSVGTextureSettingsResolver.Resolve(
-                    profiles, target, SDFType.MSDF);
+                    profiles, target, type);
 
-            Assert.That(resolved.generationFormat, Is.EqualTo(TextureFormat.RGB24));
+            Assert.That(resolved.generationFormat, Is.EqualTo(expectedGeneration));
+            Assert.That(resolved.compressionFormat, Is.EqualTo(expectedCompression));
+        }
+
+        [TestCase(BuildTarget.StandaloneWindows64, TextureFormat.DXT1Crunched)]
+        [TestCase(BuildTarget.Android, TextureFormat.ETC_RGB4Crunched)]
+        public void Resolve_AutomaticCrunchedMsdfUsesRgbFormat(
+            BuildTarget target,
+            TextureFormat expected) {
+            List<SDFSVGTexturePlatformSettings> profiles = CreateProfiles();
+            SDFSVGTexturePlatformSettings profile = SDFSVGTextureSettingsResolver.FindProfile(
+                profiles, SDFSVGTextureSettingsResolver.GetPlatformName(target));
+            profile.overridden = true;
+            profile.format = TextureImporterFormat.Automatic;
+            profile.textureCompression = TextureImporterCompression.Compressed;
+            profile.crunchedCompression = true;
+
+            var resolved = SDFSVGTextureSettingsResolver.Resolve(profiles, target, SDFType.MSDF);
+
             Assert.That(resolved.compressionFormat, Is.EqualTo(expected));
+            Assert.That(resolved.crunchedCompression, Is.True);
+        }
+
+        [Test]
+        public void Resolve_ExplicitRgbaFormatIsPreservedForMsdf() {
+            List<SDFSVGTexturePlatformSettings> profiles = CreateProfiles();
+            SDFSVGTextureSettingsResolver.FindProfile(
+                profiles, SDFSVGTextureSettingsResolver.DefaultPlatform).format =
+                TextureImporterFormat.RGBA32;
+
+            var resolved = SDFSVGTextureSettingsResolver.Resolve(
+                profiles, BuildTarget.NoTarget, SDFType.MSDF);
+
+            Assert.That(resolved.generationFormat, Is.EqualTo(TextureFormat.RGBA32));
         }
 
         [Test]

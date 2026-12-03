@@ -8,8 +8,9 @@ using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 
 namespace UniMSDF {
-    [ScriptedImporter(6, "sdf.svg", AllowCaching = true)]
+    [ScriptedImporter(7, "sdf.svg", AllowCaching = true)]
     public class SDFSVGImporter : ScriptedImporter {
+        internal const TextureFormat NoLegacyTextureFormat = (TextureFormat)(-1);
         static Shader previewShader;
         static Material previewMaterial;
 
@@ -21,7 +22,7 @@ namespace UniMSDF {
         public SDFType sdfType = SDFType.MSDF;
 
         [Tooltip("Uncompressed distance texture format, or a block-compressed target to apply after valid distance data has been generated.")]
-        public TextureFormat textureFormat = TextureFormat.RGBA32;
+        public TextureFormat textureFormat = NoLegacyTextureFormat;
 
         [Tooltip("Lower signed-distance limit in source units. It must be finite and smaller than the upper limit.")]
         public float distanceRangeLower = -1f;

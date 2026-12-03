@@ -48,7 +48,7 @@ Texture representation is configured with Default, Standalone, Android, and iPho
 
 - Platform tabs can override Default; disabled overrides inherit Default values.
 - Each profile supports maximum size, Bilinear or Mitchell resizing, format, compression mode, compressor quality, and Crunch where supported.
-- Automatic formats preserve every logical SDF channel. Standalone, Android, and iPhone use target-appropriate compression.
+- New imports use automatic formats, which preserve every logical SDF channel and omit unused alpha for MSDF where supported. Standalone, Android, and iPhone use target-appropriate compression. Previously selected explicit formats remain unchanged; select Automatic to use mode-appropriate formats.
 - Explicit formats that cannot represent the selected SDF mode fail with an import error instead of silently dropping channels.
 - The default max-size limit is 2048 pixels; it only changes output when an SVG exceeds that size.
 
