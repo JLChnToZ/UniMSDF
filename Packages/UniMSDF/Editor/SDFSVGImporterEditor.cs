@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UniMSDF.MSDFGenCSharp;
 using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEngine;
@@ -7,6 +8,7 @@ using UnityEngine.Experimental.Rendering;
 
 namespace UniMSDF {
     [CustomEditor(typeof(SDFSVGImporter), true)]
+    [CanEditMultipleObjects]
     public sealed class SDFSVGImporterEditor : ScriptedImporterEditor {
         private static readonly Dictionary<string, GUIContent> CachedContent =
             new Dictionary<string, GUIContent>(StringComparer.Ordinal);
@@ -14,24 +16,30 @@ namespace UniMSDF {
             { 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384 };
         private static readonly string[] MaxTextureSizeLabels =
             Array.ConvertAll(MaxTextureSizes, value => value.ToString());
+
+        private static GUIContent[] PlatformContent;
         private int selectedPlatform;
         private GUIContent activeTargetSummary;
         private ResolvedSDFSVGTextureSettings? lastResolvedSettings;
 
         public override void OnEnable() {
             base.OnEnable();
-            ((SDFSVGImporter)target).EnsurePlatformSettings();
+            foreach (UnityEngine.Object importer in targets)
+                ((SDFSVGImporter)importer).EnsurePlatformSettings();
+            PlatformContent = new GUIContent[SDFSVGTextureSettingsResolver.PlatformNames.Length];
+            PlatformContent[0] = new GUIContent(SDFSVGTextureSettingsResolver.PlatformNames[0]);
+            for (int i = 1; i < SDFSVGTextureSettingsResolver.PlatformNames.Length; i++)
+                PlatformContent[i] = new GUIContent(EditorGUIUtility.IconContent($"BuildSettings.{SDFSVGTextureSettingsResolver.PlatformNames[i]}.Small"));
         }
 
         public override void OnInspectorGUI() {
             serializedObject.Update();
 
-            var importer = (SDFSVGImporter)target;
             EditorGUILayout.HelpBox(
                 "UniMSDF claims only compound .sdf.svg and .msdf.svg assets. The filename selects the default generation mode; choose another mode below to override it.",
                 MessageType.Info
             );
-            DrawGenerationMode(importer);
+            bool usesMultichannelMode = DrawGenerationMode();
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Distance Texture", EditorStyles.boldLabel);
@@ -48,10 +56,10 @@ namespace UniMSDF {
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Generation Quality", EditorStyles.boldLabel);
             Property(nameof(SDFSVGImporter.overlapSupport), "Overlap Support");
-            Property(nameof(SDFSVGImporter.errorCorrection), "Error Correction");
-            Property(nameof(SDFSVGImporter.edgeColoring), "Edge Coloring");
-            Property(nameof(SDFSVGImporter.edgeColoringAngleThreshold), "Edge Coloring Angle (Radians)");
-            Property(nameof(SDFSVGImporter.edgeColoringSeed), "Edge Coloring Seed");
+            if (usesMultichannelMode) {
+                DrawErrorCorrectionSettings();
+                DrawEdgeColoringSettings();
+            }
 
             EditorGUILayout.HelpBox(
                 "Texture data is linear. SDF/PSDF require one channel; MSDF requires RGB and MTSDF requires RGBA. Compressed targets are produced from an appropriate uncompressed texture after generation.",
@@ -62,17 +70,29 @@ namespace UniMSDF {
             ApplyRevertGUI();
         }
 
-        private void DrawGenerationMode(SDFSVGImporter importer) {
+        private bool DrawGenerationMode() {
             SerializedProperty useSuffixDefault = serializedObject.FindProperty(
                 nameof(SDFSVGImporter.useSuffixDefault));
             SerializedProperty sdfType = serializedObject.FindProperty(
                 nameof(SDFSVGImporter.sdfType));
-            SDFType defaultType = SDFSVGImporter.ResolveType(
-                true, SDFType.MSDF, importer.assetPath);
-            SDFType selectedType = useSuffixDefault.boolValue ?
-                defaultType : (SDFType)sdfType.enumValueIndex;
+            bool hasResolvedType = false;
+            bool hasMixedResolvedTypes = false;
+            bool hasMultichannelType = false;
+            SDFType selectedType = SDFType.SDF;
+            foreach (UnityEngine.Object targetObject in targets) {
+                var importer = (SDFSVGImporter)targetObject;
+                SDFType resolvedType = importer.ResolveType(importer.assetPath);
+                if (!hasResolvedType) {
+                    selectedType = resolvedType;
+                    hasResolvedType = true;
+                } else if (resolvedType != selectedType) {
+                    hasMixedResolvedTypes = true;
+                }
+                hasMultichannelType |= UsesMultichannelMode(resolvedType);
+            }
 
             EditorGUI.BeginChangeCheck();
+            EditorGUI.showMixedValue = hasMixedResolvedTypes;
             selectedType = (SDFType)EditorGUILayout.EnumPopup(
                 Content(
                     "generationMode",
@@ -80,10 +100,19 @@ namespace UniMSDF {
                     "Defaults to SDF for .sdf.svg or MSDF for .msdf.svg. Selecting a different mode overrides the filename default."),
                 selectedType
             );
+            EditorGUI.showMixedValue = false;
             if (EditorGUI.EndChangeCheck()) {
                 sdfType.enumValueIndex = (int)selectedType;
-                useSuffixDefault.boolValue = selectedType == defaultType;
+                bool allDefaultsMatch = true;
+                foreach (UnityEngine.Object targetObject in targets) {
+                    var importer = (SDFSVGImporter)targetObject;
+                    allDefaultsMatch &= SDFSVGImporter.ResolveType(
+                        true, SDFType.MSDF, importer.assetPath) == selectedType;
+                }
+                useSuffixDefault.boolValue = allDefaultsMatch;
+                return UsesMultichannelMode(selectedType);
             }
+            return hasMultichannelType;
         }
 
         private void DrawMipmapFilter() {
@@ -91,7 +120,9 @@ namespace UniMSDF {
                 nameof(SDFSVGImporter.mipmap));
             SerializedProperty mipmapFilter = serializedObject.FindProperty(
                 nameof(SDFSVGImporter.mipmapFilter));
-            if (mipmap.boolValue && mipmapFilter.enumValueIndex == (int)SDFMipFilter.None) {
+            if (!mipmap.hasMultipleDifferentValues &&
+                mipmap.boolValue &&
+                mipmapFilter.enumValueIndex == (int)SDFMipFilter.None) {
                 mipmapFilter.enumValueIndex = (int)SDFMipFilter.Box;
                 mipmap.boolValue = false;
             }
@@ -111,7 +142,7 @@ namespace UniMSDF {
                 nameof(SDFSVGSpriteSettings.createSprite));
             EditorGUILayout.PropertyField(
                 createSprite, Content("createSprite", "Create Sprite"));
-            if (createSprite.boolValue) {
+            if (createSprite.boolValue || createSprite.hasMultipleDifferentValues) {
                 EditorGUILayout.PropertyField(
                     sprite.FindPropertyRelative(nameof(SDFSVGSpriteSettings.pixelsPerUnit)),
                     Content("spritePpu", "Pixels Per Unit")
@@ -126,7 +157,8 @@ namespace UniMSDF {
                 );
                 SerializedProperty alignment = sprite.FindPropertyRelative(nameof(SDFSVGSpriteSettings.alignment));
                 EditorGUILayout.PropertyField(alignment, Content("spriteAlignment", "Pivot"));
-                if ((SpriteAlignment)alignment.intValue == SpriteAlignment.Custom)
+                if (alignment.hasMultipleDifferentValues ||
+                    (SpriteAlignment)alignment.intValue == SpriteAlignment.Custom)
                     EditorGUILayout.PropertyField(
                         sprite.FindPropertyRelative(nameof(SDFSVGSpriteSettings.customPivot)),
                         Content("spriteCustomPivot", "Custom Pivot")
@@ -155,9 +187,9 @@ namespace UniMSDF {
                 return;
             }
 
-            string[] labels = SDFSVGTextureSettingsResolver.PlatformNames;
-            selectedPlatform = GUILayout.Toolbar(selectedPlatform, labels);
-            SerializedProperty profile = FindProfile(profiles, labels[selectedPlatform]);
+            string[] names = SDFSVGTextureSettingsResolver.PlatformNames;
+            selectedPlatform = GUILayout.Toolbar(selectedPlatform, PlatformContent);
+            SerializedProperty profile = FindProfile(profiles, names[selectedPlatform]);
             if (profile == null)
                 return;
 
@@ -167,21 +199,31 @@ namespace UniMSDF {
             if (!isDefault)
                 EditorGUILayout.PropertyField(
                     overridden,
-                    Content($"platformOverride{selectedPlatform}", $"Override for {labels[selectedPlatform]}")
+                    Content($"platformOverride{selectedPlatform}", $"Override for {names[selectedPlatform]}")
                 );
             else
                 EditorGUILayout.HelpBox("These settings apply when a build target does not have an active override.", MessageType.None);
 
-            using (new EditorGUI.DisabledScope(!isDefault && !overridden.boolValue))
+            using (new EditorGUI.DisabledScope(
+                !isDefault &&
+                !overridden.boolValue &&
+                !overridden.hasMultipleDifferentValues))
                 DrawProfile(profile);
 
-            ResolvedSDFSVGTextureSettings resolved = SDFSVGTextureSettingsResolver.Resolve(
-                ((SDFSVGImporter)target).platformSettings,
-                EditorUserBuildSettings.activeBuildTarget,
-                ((SDFSVGImporter)target).ResolveType(((SDFSVGImporter)target).assetPath)
-            );
-            UpdateActiveTargetSummary(resolved);
-            EditorGUILayout.HelpBox(activeTargetSummary.text, MessageType.None);
+            if (targets.Length == 1) {
+                var importer = (SDFSVGImporter)target;
+                ResolvedSDFSVGTextureSettings resolved =
+                    SDFSVGTextureSettingsResolver.Resolve(
+                        importer.platformSettings,
+                        EditorUserBuildSettings.activeBuildTarget,
+                        importer.ResolveType(importer.assetPath));
+                UpdateActiveTargetSummary(resolved);
+                EditorGUILayout.HelpBox(activeTargetSummary.text, MessageType.None);
+            } else {
+                EditorGUILayout.HelpBox(
+                    $"Platform settings are being edited for {targets.Length} selected assets.",
+                    MessageType.None);
+            }
         }
 
         private static SerializedProperty FindProfile(SerializedProperty profiles, string name) {
@@ -198,11 +240,13 @@ namespace UniMSDF {
 
         private void DrawProfile(SerializedProperty profile) {
             SerializedProperty maxSize = profile.FindPropertyRelative(nameof(SDFSVGTexturePlatformSettings.maxTextureSize));
-            maxSize.intValue = EditorGUILayout.IntPopup(
-                "Max Size",
-                maxSize.intValue,
-                MaxTextureSizeLabels,
-                MaxTextureSizes);
+            EditorGUI.BeginChangeCheck();
+            EditorGUI.showMixedValue = maxSize.hasMultipleDifferentValues;
+            int selectedMaxSize = EditorGUILayout.IntPopup(
+                "Max Size", maxSize.intValue, MaxTextureSizeLabels, MaxTextureSizes);
+            EditorGUI.showMixedValue = false;
+            if (EditorGUI.EndChangeCheck())
+                maxSize.intValue = selectedMaxSize;
 
             EditorGUILayout.PropertyField(
                 profile.FindPropertyRelative(nameof(SDFSVGTexturePlatformSettings.resizeAlgorithm)),
@@ -216,6 +260,7 @@ namespace UniMSDF {
             EditorGUILayout.PropertyField(
                 compression, Content("textureCompression", "Compression"));
             bool compressionEnabled =
+                compression.hasMultipleDifferentValues ||
                 compression.intValue != (int)TextureImporterCompression.Uncompressed ||
                 IsExplicitCompressedFormat(profile);
             if (compressionEnabled) {
@@ -227,6 +272,94 @@ namespace UniMSDF {
                     profile.FindPropertyRelative(nameof(SDFSVGTexturePlatformSettings.crunchedCompression)),
                     Content("crunchCompression", "Use Crunch Compression")
                 );
+            }
+        }
+
+        private void DrawErrorCorrectionSettings() {
+            SerializedProperty errorCorrection = serializedObject.FindProperty(
+                nameof(SDFSVGImporter.errorCorrection));
+            SerializedProperty mode = errorCorrection.FindPropertyRelative(
+                nameof(ErrorCorrectionConfig.errorCorrectionMode));
+            SerializedProperty distanceCheck = errorCorrection.FindPropertyRelative(
+                nameof(ErrorCorrectionConfig.distCheck));
+            EditorGUILayout.LabelField(
+                Content("errorCorrection", "Error Correction"),
+                EditorStyles.boldLabel);
+            using (new EditorGUI.IndentLevelScope()) {
+                EditorGUILayout.PropertyField(
+                    mode,
+                    Content(
+                        "errorCorrectionMode",
+                        "Mode",
+                        "How aggressively generated MSDF pixels are protected before correcting artifacts."));
+
+                bool hasEnabledMode =
+                    mode.hasMultipleDifferentValues ||
+                    mode.enumValueIndex != (int)ErrorCorrectionConfig.Mode.Disabled;
+                if (!hasEnabledMode)
+                    return;
+
+                EditorGUILayout.PropertyField(
+                    distanceCheck,
+                    Content(
+                        "errorCorrectionDistanceCheck",
+                        "Distance Check",
+                        "Checks samples in generated distance space, shape distance space, or both."));
+
+                ErrorCorrectionConfig.DistanceCheckMode selectedDistanceCheck =
+                    (ErrorCorrectionConfig.DistanceCheckMode)distanceCheck.enumValueIndex;
+                bool checkGeneratedDistance =
+                    distanceCheck.hasMultipleDifferentValues ||
+                    selectedDistanceCheck == ErrorCorrectionConfig.DistanceCheckMode.DoNotCheckDistance ||
+                    (selectedDistanceCheck == ErrorCorrectionConfig.DistanceCheckMode.CheckDistanceAtEdge &&
+                        (mode.hasMultipleDifferentValues ||
+                         mode.enumValueIndex != (int)ErrorCorrectionConfig.Mode.EdgeOnly));
+                bool checkShapeDistance =
+                    distanceCheck.hasMultipleDifferentValues ||
+                    selectedDistanceCheck == ErrorCorrectionConfig.DistanceCheckMode.CheckDistanceAtEdge ||
+                    selectedDistanceCheck == ErrorCorrectionConfig.DistanceCheckMode.AlwaysCheckDistance;
+
+                if (checkGeneratedDistance)
+                    EditorGUILayout.PropertyField(
+                        errorCorrection.FindPropertyRelative(
+                            nameof(ErrorCorrectionConfig.minDeviationRatio)),
+                        Content(
+                            "errorCorrectionMinDeviation",
+                            "Minimum Deviation",
+                            "Minimum deviation from the neighboring median before a generated-distance artifact is corrected."));
+                if (checkShapeDistance)
+                    EditorGUILayout.PropertyField(
+                        errorCorrection.FindPropertyRelative(
+                            nameof(ErrorCorrectionConfig.minImproveRatio)),
+                        Content(
+                            "errorCorrectionMinImprovement",
+                            "Minimum Improvement",
+                            "Required improvement ratio when replacing a sample based on the source shape distance."));
+            }
+        }
+
+        private void DrawEdgeColoringSettings() {
+            SerializedProperty strategy = serializedObject.FindProperty(
+                nameof(SDFSVGImporter.edgeColoring));
+            EditorGUILayout.LabelField(
+                Content("edgeColoringGroup", "Edge Coloring"),
+                EditorStyles.boldLabel);
+            using (new EditorGUI.IndentLevelScope()) {
+                EditorGUILayout.PropertyField(
+                    strategy,
+                    Content(
+                        "edgeColoringStrategy",
+                        "Strategy",
+                        "How to assign alternating colors to edges for MSDF and MTSDF generation."));
+                if (strategy.hasMultipleDifferentValues ||
+                    strategy.enumValueIndex != (int)EdgeColoringStrategy.Manual) {
+                    Property(
+                        nameof(SDFSVGImporter.edgeColoringAngleThreshold),
+                        "Corner Angle (Radians)");
+                    Property(
+                        nameof(SDFSVGImporter.edgeColoringSeed),
+                        "Random Seed");
+                }
             }
         }
 
@@ -259,6 +392,7 @@ namespace UniMSDF {
             float labelWidth = EditorGUIUtility.labelWidth;
             EditorGUIUtility.labelWidth = labelWidth * 0.5F;
             EditorGUI.BeginChangeCheck();
+            EditorGUI.showMixedValue = border.hasMultipleDifferentValues;
             using (new EditorGUI.IndentLevelScope()) {
                 using (new EditorGUILayout.HorizontalScope())
                 using (new EditorGUI.IndentLevelScope(1 - EditorGUI.indentLevel)) {
@@ -286,6 +420,7 @@ namespace UniMSDF {
                     Mathf.Max(0f, value.z),
                     Mathf.Max(0f, value.w));
             }
+            EditorGUI.showMixedValue = false;
             EditorGUIUtility.labelWidth = labelWidth;
         }
 
@@ -323,5 +458,8 @@ namespace UniMSDF {
             }
             return content;
         }
+
+        private static bool UsesMultichannelMode(SDFType type) =>
+            type == SDFType.MSDF || type == SDFType.MTSDF;
     }
 }
