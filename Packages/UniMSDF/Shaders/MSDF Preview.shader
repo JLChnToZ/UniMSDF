@@ -4,7 +4,7 @@ Shader "Unlit/MSDF Preview" {
         _Color ("Color", Color) = (1 ,1, 1, 1)
         _Threshold ("Threshold", Range(0, 1)) = 0.5
         _Smoothness ("Smoothness", Range(0, 1)) = 0.1
-        [KeywordEnum(SDF, PSDF, MSDF, MTSDF)] _Mode ("Mode", Int) = 0
+        [KeywordEnum(SDF, PSDF, MSDF, MTSDF)] _Mode ("Mode", Int) = 2
     }
     SubShader {
         Tags { "RenderType"="Opaque" }

@@ -240,6 +240,7 @@ namespace UniMSDF {
                 width *= thumbSize / height;
                 height = thumbSize;
             }
+            previewMaterial.SetInt("_Mode", (int)type);
             TogglePreviewMaterialKeyword("_MODE_SDF", type == SDFType.SDF);
             TogglePreviewMaterialKeyword("_MODE_PSDF", type == SDFType.PSDF);
             TogglePreviewMaterialKeyword("_MODE_MSDF", type == SDFType.MSDF);
