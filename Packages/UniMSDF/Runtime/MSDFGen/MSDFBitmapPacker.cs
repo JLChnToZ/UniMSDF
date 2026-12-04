@@ -72,15 +72,19 @@ namespace UniMSDF.MSDFGenCSharp {
         }
 
         public static bool CanPack(GraphicsFormat format, int logicalChannels) {
-            if (logicalChannels < 1 || logicalChannels > 4 ||
-                GraphicsFormatUtility.IsCompressedFormat(format) ||
-                GraphicsFormatUtility.IsDepthFormat(format))
-                return false;
-            int components = (int)GraphicsFormatUtility.GetComponentCount(format);
-            if (components < logicalChannels) return false;
-            int blockSize = checked((int)GraphicsFormatUtility.GetBlockSize(format));
-            int bytes = blockSize / components;
-            return bytes == 1 || bytes == 2 || bytes == 4;
+            if (logicalChannels < 1 || logicalChannels > 4) return false;
+            int components = format switch {
+                GraphicsFormat.R8_UNorm or GraphicsFormat.R16_UNorm or
+                GraphicsFormat.R16_SFloat or GraphicsFormat.R32_SFloat => 1,
+                GraphicsFormat.R8G8_UNorm or GraphicsFormat.R16G16_UNorm or
+                GraphicsFormat.R16G16_SFloat or GraphicsFormat.R32G32_SFloat => 2,
+                GraphicsFormat.R8G8B8_UNorm or GraphicsFormat.R16G16B16_UNorm or
+                GraphicsFormat.R16G16B16_SFloat or GraphicsFormat.R32G32B32_SFloat => 3,
+                GraphicsFormat.R8G8B8A8_UNorm or GraphicsFormat.R16G16B16A16_UNorm or
+                GraphicsFormat.R16G16B16A16_SFloat or GraphicsFormat.R32G32B32A32_SFloat => 4,
+                _ => 0,
+            };
+            return components >= logicalChannels;
         }
 
         public static void ValidateFormat(GraphicsFormat format, int logicalChannels) {
@@ -108,7 +112,7 @@ namespace UniMSDF.MSDFGenCSharp {
                 using var packed = Pack<byte>(bitmap, components, PixelFloatToByte);
                 texture.SetPixelData(packed, mipLevel);
             } else if (bytesPerComponent == 2) {
-                if (GraphicsFormatUtility.IsFloatFormat(format)) {
+                if (GraphicsFormatUtility.IsHalfFormat(format)) {
                     using var packed = Pack<ushort>(bitmap, components, FloatToHalf);
                     texture.SetPixelData(packed, mipLevel);
                 } else {
@@ -137,7 +141,9 @@ namespace UniMSDF.MSDFGenCSharp {
                         for (int channel = 0; channel < components; ++channel) {
                             float value = channel < bitmap.channels ?
                                 ValidatePixel(bitmap.data[source + channel]) :
-                                channel == 3 ? 1f : 0f;
+                                bitmap.channels == 1 ?
+                                    ValidatePixel(bitmap.data[source]) :
+                                    channel == 3 ? 1f : 0f;
                             result[destination + channel] = convert(value);
                         }
                     }

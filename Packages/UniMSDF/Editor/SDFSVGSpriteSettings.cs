@@ -18,13 +18,22 @@ namespace UniMSDF {
         public static Sprite Create(Texture2D texture, Rect viewportRect, string name, SDFSVGSpriteSettings settings) {
             if (texture == null) throw new ArgumentNullException(nameof(texture));
             if (settings == null) throw new ArgumentNullException(nameof(settings));
+            return Create(texture, viewportRect, name, settings, settings.pixelsPerUnit);
+        }
+
+        internal static Sprite Create(
+            Texture2D texture, Rect viewportRect, string name, SDFSVGSpriteSettings settings, float pixelsPerUnit) {
+            if (texture == null) throw new ArgumentNullException(nameof(texture));
+            if (settings == null) throw new ArgumentNullException(nameof(settings));
             Validate(texture, viewportRect, settings);
+            if (!float.IsFinite(pixelsPerUnit) || pixelsPerUnit <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(pixelsPerUnit), "Effective sprite pixels per unit must be finite and positive.");
 
             var sprite = Sprite.Create(
                 texture,
                 viewportRect,
                 GetPivot(settings.alignment, settings.customPivot),
-                settings.pixelsPerUnit,
+                pixelsPerUnit,
                 (uint)settings.extrude,
                 settings.meshType,
                 settings.border,

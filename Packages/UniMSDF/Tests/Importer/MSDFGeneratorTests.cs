@@ -4,6 +4,7 @@ using Unity.Collections;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
+using UnityEngine.TestTools;
 using DistanceRange = UniMSDF.MSDFGenCSharp.Range;
 
 namespace UniMSDF.Tests {
@@ -58,18 +59,63 @@ namespace UniMSDF.Tests {
             }
         }
 
-        [TestCase(TextureFormat.RGB24, 3)]
-        [TestCase(TextureFormat.RGB48, 6)]
-        public void Generate_MsdfRetainsThreeChannelStorageWithMipmaps(
-            TextureFormat format,
+        [TestCase(TextureFormat.RGB24, false)]
+        [TestCase(TextureFormat.RGB24, true)]
+        [TestCase(TextureFormat.RGBA32, false)]
+        [TestCase(TextureFormat.RGBA32, true)]
+        public void Generate_AppliesMipmapLimitSettings(TextureFormat format, bool ignoreLimit) {
+            const string missingGroup = "UniMSDF-test-missing-group";
+            Assert.That(TextureMipmapLimitGroups.HasGroup(missingGroup), Is.False);
+            GeneratorConfig config = CreateConfig(SDFType.MSDF);
+            config.graphicsFormat = GraphicsFormatUtility.GetGraphicsFormat(format, false);
+            config.mipmapFilter = SDFMipFilter.Box;
+            config.ignoreMipmapLimit = ignoreLimit;
+            config.mipmapLimitGroup = missingGroup;
+
+            Texture2D texture = MSDFGenerator.Generate(config, Svg);
+            try {
+                Assert.That(texture.format, Is.EqualTo(format));
+                Assert.That(texture.ignoreMipmapLimit, Is.EqualTo(ignoreLimit));
+                Assert.That(texture.mipmapLimitGroup, Is.EqualTo(missingGroup));
+                Assert.That(texture.mipmapCount, Is.EqualTo(4));
+                Assert.That(texture.GetPixelData<byte>(3).Length,
+                    Is.EqualTo(format == TextureFormat.RGB24 ? 3 : 4));
+                Assert.That(texture.streamingMipmaps, Is.False);
+            } finally {
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        [Test]
+        public void Generate_DisabledMipmapsDoNotApplySavedLimitSettings() {
+            GeneratorConfig config = CreateConfig(SDFType.SDF);
+            config.ignoreMipmapLimit = true;
+            config.mipmapLimitGroup = "UniMSDF-test-missing-group";
+
+            Texture2D texture = MSDFGenerator.Generate(config, Svg);
+            try {
+                Assert.That(texture.mipmapCount, Is.EqualTo(1));
+                Assert.That(texture.ignoreMipmapLimit, Is.False);
+                Assert.That(texture.mipmapLimitGroup, Is.Empty);
+            } finally {
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        [TestCase(TextureFormat.RGB24, TextureFormat.RGB24, 3)]
+        [TestCase(TextureFormat.RGB48, TextureFormat.RGBA64, 8)]
+        public void Generate_MsdfUsesGpuSafeStorageWithMipmaps(
+            TextureFormat format, TextureFormat expectedFormat,
             int bytesPerPixel) {
             GeneratorConfig config = CreateConfig(SDFType.MSDF);
             config.graphicsFormat = GraphicsFormatUtility.GetGraphicsFormat(format, false);
             config.mipmapFilter = SDFMipFilter.Box;
 
+            if (format == TextureFormat.RGB48)
+                LogAssert.Expect(LogType.Warning, "UniMSDF: RGB48 is not portable for GPU sampling; generating RGBA64 instead.");
             Texture2D texture = MSDFGenerator.Generate(config, Svg);
             try {
-                Assert.That(texture.format, Is.EqualTo(format));
+                Assert.That(texture.format, Is.EqualTo(expectedFormat));
                 Assert.That(texture.mipmapCount, Is.EqualTo(4));
                 for (int mip = 0; mip < texture.mipmapCount; ++mip) {
                     int size = Mathf.Max(1, 8 >> mip);
@@ -77,6 +123,57 @@ namespace UniMSDF.Tests {
                         Is.EqualTo(size * size * bytesPerPixel));
                 }
             } finally {
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        [TestCase(SDFType.SDF)]
+        [TestCase(SDFType.PSDF)]
+        [TestCase(SDFType.MSDF)]
+        public void Generate_Rgb48RequestPreservesChannelsWhenSampled(SDFType type) {
+            if (!SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBFloat))
+                Assert.Ignore("Floating-point render textures are unavailable.");
+            GeneratorConfig config = CreateConfig(type);
+            config.graphicsFormat = GraphicsFormatUtility.GetGraphicsFormat(TextureFormat.RGB48, false);
+            config.mipmapFilter = SDFMipFilter.Box;
+            LogAssert.Expect(LogType.Warning, "UniMSDF: RGB48 is not portable for GPU sampling; generating RGBA64 instead.");
+            Texture2D texture = MSDFGenerator.Generate(config, Svg);
+            var renderTexture = RenderTexture.GetTemporary(
+                texture.width, texture.height, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+            var previous = RenderTexture.active;
+            var readable = new Texture2D(texture.width, texture.height, TextureFormat.RGBAFloat, false, true);
+            try {
+                Assert.That(texture.format, Is.EqualTo(TextureFormat.RGBA64));
+                Assert.That(texture.mipmapCount, Is.EqualTo(4));
+                for (int mip = 0; mip < texture.mipmapCount; ++mip) {
+                    var pixels = texture.GetPixelData<ushort>(mip);
+                    for (int i = 0; i < pixels.Length; i += 4) {
+                        if (type != SDFType.MSDF) {
+                            Assert.That(pixels[i + 1], Is.EqualTo(pixels[i]));
+                            Assert.That(pixels[i + 2], Is.EqualTo(pixels[i]));
+                            Assert.That(pixels[i + 3], Is.EqualTo(pixels[i]));
+                        } else {
+                            Assert.That(pixels[i + 3], Is.EqualTo(65535));
+                        }
+                    }
+                }
+                texture.filterMode = FilterMode.Point;
+                Graphics.Blit(texture, renderTexture);
+                RenderTexture.active = renderTexture;
+                readable.ReadPixels(new Rect(0, 0, texture.width, texture.height), 0, 0);
+                readable.Apply();
+                var gpu = readable.GetPixels();
+                var cpu = texture.GetPixels();
+                for (int i = 0; i < gpu.Length; ++i) {
+                    Assert.That(gpu[i].r, Is.EqualTo(cpu[i].r).Within(0.0001f), $"Red pixel {i}");
+                    Assert.That(gpu[i].g, Is.EqualTo(cpu[i].g).Within(0.0001f), $"Green pixel {i}");
+                    Assert.That(gpu[i].b, Is.EqualTo(cpu[i].b).Within(0.0001f), $"Blue pixel {i}");
+                    Assert.That(gpu[i].a, Is.EqualTo(cpu[i].a).Within(0.0001f), $"Alpha pixel {i}");
+                }
+            } finally {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(renderTexture);
+                Object.DestroyImmediate(readable);
                 Object.DestroyImmediate(texture);
             }
         }
@@ -145,13 +242,95 @@ namespace UniMSDF.Tests {
             }
         }
 
-        [Test]
-        public void Generate_PacksUnusedSingleChannelAlphaAsOpaque() {
-            Texture2D texture = MSDFGenerator.Generate(CreateConfig(SDFType.SDF), Svg);
+        [TestCase(SDFType.SDF)]
+        [TestCase(SDFType.PSDF)]
+        public void Generate_PacksSingleChannelDistanceIntoAlpha(SDFType type) {
+            Texture2D texture = MSDFGenerator.Generate(CreateConfig(type), Svg);
             try {
                 foreach (Color pixel in texture.GetPixels()) {
-                    Assert.That(pixel.a, Is.EqualTo(1f).Within(1f / 255f));
+                    Assert.That(pixel.a, Is.EqualTo(pixel.r));
                 }
+            } finally {
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        [TestCase(SDFType.SDF, TextureFormat.RGB24)]
+        [TestCase(SDFType.PSDF, TextureFormat.RGB24)]
+        [TestCase(SDFType.SDF, TextureFormat.RGBA32)]
+        [TestCase(SDFType.PSDF, TextureFormat.RGBA32)]
+        public void Generate_SingleChannelDistanceReplicatesAcrossColorMips(
+            SDFType type, TextureFormat format) {
+            GeneratorConfig config = CreateConfig(type);
+            config.graphicsFormat = GraphicsFormatUtility.GetGraphicsFormat(format, false);
+            config.mipmapFilter = SDFMipFilter.Box;
+            Texture2D texture = MSDFGenerator.Generate(config, Svg);
+            try {
+                Assert.That(texture.mipmapCount, Is.EqualTo(4));
+                int components = format == TextureFormat.RGB24 ? 3 : 4;
+                for (int mip = 0; mip < texture.mipmapCount; ++mip) {
+                    var pixels = texture.GetPixelData<byte>(mip);
+                    for (int i = 0; i < pixels.Length; i += components) {
+                        Assert.That(pixels[i + 1], Is.EqualTo(pixels[i]), $"Green, mip {mip}");
+                        Assert.That(pixels[i + 2], Is.EqualTo(pixels[i]), $"Blue, mip {mip}");
+                        if (components == 4)
+                            Assert.That(pixels[i + 3], Is.EqualTo(pixels[i]), $"Alpha, mip {mip}");
+                    }
+                }
+            } finally {
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        [TestCase(TextureFormat.RG16)]
+        [TestCase(TextureFormat.RGBA64)]
+        [TestCase(TextureFormat.RGBAHalf)]
+        [TestCase(TextureFormat.RGBAFloat)]
+        public void SetPixels_ReplicatesSingleChannelAcrossAvailableColorComponents(TextureFormat format) {
+            using var bitmap = new NativeFloatBitmap(1, 1, 1, Allocator.Temp);
+            bitmap[0, 0, 0] = format == TextureFormat.RGBAFloat ? -0.5f : 0.25f;
+            var texture = new Texture2D(1, 1, format, false, true);
+            try {
+                MSDFBitmapPacker.SetPixels(texture, bitmap);
+                if (format == TextureFormat.RG16) {
+                    var pixels = texture.GetPixelData<byte>(0);
+                    Assert.That(pixels[1], Is.EqualTo(pixels[0]));
+                    Assert.That(pixels[0], Is.EqualTo(64));
+                } else if (format == TextureFormat.RGBAFloat) {
+                    var pixels = texture.GetPixelData<float>(0);
+                    Assert.That(pixels[0], Is.EqualTo(-0.5f));
+                    Assert.That(pixels[1], Is.EqualTo(pixels[0]));
+                    Assert.That(pixels[2], Is.EqualTo(pixels[0]));
+                    Assert.That(pixels[3], Is.EqualTo(pixels[0]));
+                } else {
+                    var pixels = texture.GetPixelData<ushort>(0);
+                    Assert.That(pixels[0], Is.EqualTo(format == TextureFormat.RGBAHalf ? 0x3400 : 16384));
+                    Assert.That(pixels[1], Is.EqualTo(pixels[0]));
+                    Assert.That(pixels[2], Is.EqualTo(pixels[0]));
+                    Assert.That(pixels[3], Is.EqualTo(pixels[0]));
+                }
+            } finally {
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        [TestCase(3)]
+        [TestCase(4)]
+        public void SetPixels_MultichannelDistanceKeepsDistinctValues(int channels) {
+            using var bitmap = new NativeFloatBitmap(1, 1, channels, Allocator.Temp);
+            bitmap[0, 0, 0] = 0.25f;
+            bitmap[0, 0, 1] = 0.5f;
+            bitmap[0, 0, 2] = 0.75f;
+            if (channels == 4)
+                bitmap[0, 0, 3] = 0.125f;
+            var texture = new Texture2D(1, 1, TextureFormat.RGBA32, false, true);
+            try {
+                MSDFBitmapPacker.SetPixels(texture, bitmap);
+                var pixels = texture.GetPixelData<byte>(0);
+                Assert.That(pixels[0], Is.EqualTo(64));
+                Assert.That(pixels[1], Is.EqualTo(127));
+                Assert.That(pixels[2], Is.EqualTo(191));
+                Assert.That(pixels[3], Is.EqualTo(channels == 4 ? 32 : 255));
             } finally {
                 Object.DestroyImmediate(texture);
             }
@@ -204,6 +383,17 @@ namespace UniMSDF.Tests {
 
             Assert.Throws<System.ArgumentException>(
                 () => MSDFGenerator.Generate(config, Svg));
+        }
+
+        [TestCase(GraphicsFormat.R8G8B8A8_UNorm, 4, true)]
+        [TestCase(GraphicsFormat.R16G16B16A16_SFloat, 4, true)]
+        [TestCase(GraphicsFormat.R8_UNorm, 3, false)]
+        [TestCase(GraphicsFormat.B8G8R8A8_UNorm, 4, false)]
+        [TestCase(GraphicsFormat.R8G8B8A8_SNorm, 4, false)]
+        [TestCase(GraphicsFormat.R5G6B5_UNormPack16, 3, false)]
+        public void CanPack_OnlyAcceptsCorrectlyEncodedChannelLayouts(
+            GraphicsFormat format, int channels, bool expected) {
+            Assert.That(MSDFBitmapPacker.CanPack(format, channels), Is.EqualTo(expected));
         }
 
         [TestCase(MSDFResizeAlgorithm.Bilinear)]

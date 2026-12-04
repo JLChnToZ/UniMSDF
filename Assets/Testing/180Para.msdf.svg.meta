@@ -7,15 +7,18 @@ ScriptedImporter:
   userData: 
   assetBundleName: 
   assetBundleVariant: 
-  script: {fileID: 11500000, guid: f98bd18fc06dc3147b6c4cc9b219ccdc, type: 3}
+  script: {fileID: 11500000, guid: 7810f1883fae5f74aa7f27d4f07e0df3, type: 3}
   useSuffixDefault: 1
   sdfType: 2
-  textureFormat: 4
+  textureFormat: -1
   distanceRangeLower: -1
   distanceRangeUpper: 1
-  scale: 2.5
+  scale: 1
   mipmap: 0
-  powerOfTwoStrategy: 1
+  mipmapFilter: 2
+  ignoreMipmapLimit: 0
+  mipmapLimitGroup: 
+  powerOfTwoStrategy: 2
   overlapSupport: 1
   errorCorrection:
     errorCorrectionMode: 2
@@ -31,7 +34,7 @@ ScriptedImporter:
     overridden: 1
     maxTextureSize: 2048
     resizeAlgorithm: 0
-    format: 4
+    format: -1
     textureCompression: 0
     compressionQuality: 50
     crunchedCompression: 0
@@ -39,7 +42,7 @@ ScriptedImporter:
     overridden: 0
     maxTextureSize: 2048
     resizeAlgorithm: 0
-    format: 4
+    format: -1
     textureCompression: 0
     compressionQuality: 50
     crunchedCompression: 0
@@ -47,7 +50,7 @@ ScriptedImporter:
     overridden: 0
     maxTextureSize: 2048
     resizeAlgorithm: 0
-    format: 4
+    format: -1
     textureCompression: 0
     compressionQuality: 50
     crunchedCompression: 0
@@ -55,7 +58,7 @@ ScriptedImporter:
     overridden: 0
     maxTextureSize: 2048
     resizeAlgorithm: 0
-    format: 4
+    format: -1
     textureCompression: 0
     compressionQuality: 50
     crunchedCompression: 0

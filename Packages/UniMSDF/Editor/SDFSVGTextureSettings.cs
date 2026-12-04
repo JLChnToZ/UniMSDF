@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UniMSDF.MSDFGenCSharp;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -53,6 +54,7 @@ namespace UniMSDF {
         public readonly TextureResizeAlgorithm resizeAlgorithm;
         public readonly int compressionQuality;
         public readonly bool crunchedCompression;
+        public readonly string warning;
 
         public ResolvedSDFSVGTextureSettings(
             string platformName,
@@ -61,7 +63,8 @@ namespace UniMSDF {
             int maxTextureSize,
             TextureResizeAlgorithm resizeAlgorithm,
             int compressionQuality,
-            bool crunchedCompression) {
+            bool crunchedCompression,
+            string warning = null) {
             this.platformName = platformName;
             this.generationFormat = generationFormat;
             this.compressionFormat = compressionFormat;
@@ -69,6 +72,7 @@ namespace UniMSDF {
             this.resizeAlgorithm = resizeAlgorithm;
             this.compressionQuality = compressionQuality;
             this.crunchedCompression = crunchedCompression;
+            this.warning = warning;
         }
     }
 
@@ -140,9 +144,26 @@ namespace UniMSDF {
             SDFSVGTexturePlatformSettings profile = ResolveProfile(profiles, buildTarget);
             string platformName = GetPlatformName(buildTarget);
             int channels = MSDFGenerator.RequiredChannelCount(sdfType);
-            TextureFormat generationFormat = GetUncompressedFormat(profile.format, channels);
+            TextureImporterFormat selectedFormat = profile.format;
+            string warning = null;
+            if (!IsFormatCompatible(selectedFormat, profile.name, sdfType)) {
+                warning = $"Format {selectedFormat} is incompatible with {sdfType} on {profile.name}; using Automatic.";
+                selectedFormat = TextureImporterFormat.Automatic;
+            }
+            TextureFormat generationFormat = GetUncompressedFormat(selectedFormat, channels);
+            if (generationFormat == TextureFormat.RGB48) {
+                generationFormat = TextureFormat.RGBA64;
+                warning = "RGB48 is not portable for GPU sampling; using RGBA64 instead.";
+            }
             TextureFormat? compressionFormat = GetCompressionFormat(
-                profile, platformName, channels, generationFormat);
+                profile, selectedFormat, platformName, channels, generationFormat);
+            if (channels == 1 && compressionFormat.HasValue) {
+                int compressedChannels = CompressedChannelCount(compressionFormat.Value);
+                int sourceChannels = (int)GraphicsFormatUtility.GetComponentCount(
+                    GraphicsFormatUtility.GetGraphicsFormat(generationFormat, false));
+                if (sourceChannels < compressedChannels)
+                    generationFormat = TextureFormat.RGBA32;
+            }
             int compressionQuality = profile.textureCompression switch {
                 TextureImporterCompression.CompressedLQ => 25,
                 TextureImporterCompression.CompressedHQ => 90,
@@ -155,7 +176,77 @@ namespace UniMSDF {
                 profile.maxTextureSize,
                 profile.resizeAlgorithm,
                 compressionQuality,
-                profile.crunchedCompression && compressionFormat.HasValue);
+                profile.crunchedCompression && compressionFormat.HasValue,
+                warning);
+        }
+
+        public static bool IsFormatCompatible(TextureImporterFormat format, string platformName, SDFType type) {
+            int channels = MSDFGenerator.RequiredChannelCount(type);
+            if (IsAutomaticFormat(format)) {
+                if (!Enum.IsDefined(typeof(TextureImporterFormat), format) || (int)format == -7)
+                    return false;
+                if ((int)format == -5 &&
+                    (platformName == DefaultPlatform || platformName == IPhonePlatform ||
+                    (platformName == AndroidPlatform && channels == 1)))
+                    return false;
+                return true;
+            }
+            if (!TryMapFormat(format, out TextureFormat textureFormat))
+                return false;
+            if (!IsPlatformFormatValid(format, platformName))
+                return false;
+            if (!GraphicsFormatUtility.IsCompressedFormat(textureFormat))
+                return MSDFBitmapPacker.CanPack(
+                    GraphicsFormatUtility.GetLinearFormat(GraphicsFormatUtility.GetGraphicsFormat(textureFormat, false)),
+                    channels);
+            return CompressedChannelCount(textureFormat) >= channels;
+        }
+
+        private static bool IsPlatformFormatValid(TextureImporterFormat format, string platformName) {
+            if (platformName == DefaultPlatform)
+                return IsPlatformFormatValid(format, StandalonePlatform) &&
+                    IsPlatformFormatValid(format, AndroidPlatform) &&
+                    IsPlatformFormatValid(format, IPhonePlatform);
+            if (platformName == StandalonePlatform)
+                return TextureImporter.IsPlatformTextureFormatValid(TextureImporterType.Default, BuildTarget.StandaloneWindows64, format) &&
+                    TextureImporter.IsPlatformTextureFormatValid(TextureImporterType.Default, BuildTarget.StandaloneOSX, format) &&
+                    TextureImporter.IsPlatformTextureFormatValid(TextureImporterType.Default, BuildTarget.StandaloneLinux64, format);
+            BuildTarget target = platformName switch {
+                AndroidPlatform => BuildTarget.Android,
+                IPhonePlatform => BuildTarget.iOS,
+                _ => BuildTarget.NoTarget,
+            };
+            return target != BuildTarget.NoTarget &&
+                TextureImporter.IsPlatformTextureFormatValid(TextureImporterType.Default, target, format);
+        }
+
+        private static int CompressedChannelCount(TextureFormat format) => format switch {
+            TextureFormat.BC4 or TextureFormat.EAC_R => 1,
+            TextureFormat.BC5 or TextureFormat.EAC_RG => 2,
+            TextureFormat.DXT1 or TextureFormat.DXT1Crunched or
+            TextureFormat.ETC_RGB4 or TextureFormat.ETC_RGB4Crunched or
+            TextureFormat.ETC2_RGB or TextureFormat.PVRTC_RGB2 or TextureFormat.PVRTC_RGB4 => 3,
+            TextureFormat.DXT5 or TextureFormat.DXT5Crunched or TextureFormat.BC7 or
+            TextureFormat.ETC2_RGBA8 or TextureFormat.ETC2_RGBA8Crunched or
+            TextureFormat.PVRTC_RGBA2 or TextureFormat.PVRTC_RGBA4 or
+            TextureFormat.ASTC_4x4 or TextureFormat.ASTC_5x5 or TextureFormat.ASTC_6x6 or
+            TextureFormat.ASTC_8x8 or TextureFormat.ASTC_10x10 or TextureFormat.ASTC_12x12 => 4,
+            _ => 0,
+        };
+
+        public static bool CanCompressDimensions(TextureFormat format, int width, int height, bool mipmaps) {
+            bool powerOfTwo = Mathf.IsPowerOfTwo(width) && Mathf.IsPowerOfTwo(height);
+            if (format == TextureFormat.PVRTC_RGB2 || format == TextureFormat.PVRTC_RGBA2 ||
+                format == TextureFormat.PVRTC_RGB4 || format == TextureFormat.PVRTC_RGBA4)
+                return powerOfTwo && width == height;
+            if (!mipmaps || powerOfTwo)
+                return true;
+            return format == TextureFormat.BC4 || format == TextureFormat.BC5 ||
+                format == TextureFormat.DXT1Crunched || format == TextureFormat.DXT5Crunched ||
+                format == TextureFormat.ETC_RGB4Crunched || format == TextureFormat.ETC2_RGBA8Crunched ||
+                format == TextureFormat.ASTC_4x4 || format == TextureFormat.ASTC_5x5 ||
+                format == TextureFormat.ASTC_6x6 || format == TextureFormat.ASTC_8x8 ||
+                format == TextureFormat.ASTC_10x10 || format == TextureFormat.ASTC_12x12;
         }
 
         internal static TextureFormat GetUncompressedFormat(TextureImporterFormat importerFormat, int channels) {
@@ -171,26 +262,27 @@ namespace UniMSDF {
                 return channels == 1 ? TextureFormat.RFloat : TextureFormat.RGBAFloat;
             if (IsAutomaticFormat(importerFormat))
                 return GetPortableFormat(channels);
-            if (!GraphicsFormatUtility.IsCompressedFormat(MapFormat(importerFormat)))
-                return MapFormat(importerFormat);
+            if (TryMapFormat(importerFormat, out TextureFormat mapped) &&
+                !GraphicsFormatUtility.IsCompressedFormat(mapped))
+                return mapped;
             return GetPortableFormat(channels);
         }
 
-        private static TextureFormat? GetCompressionFormat(SDFSVGTexturePlatformSettings profile, string platformName, int channels, TextureFormat generationFormat) {
-            TextureFormat explicitFormat = IsAutomaticFormat(profile.format) ?
+        private static TextureFormat? GetCompressionFormat(SDFSVGTexturePlatformSettings profile, TextureImporterFormat selectedFormat, string platformName, int channels, TextureFormat generationFormat) {
+            TextureFormat explicitFormat = IsAutomaticFormat(selectedFormat) ?
                 generationFormat :
-                MapFormat(profile.format);
+                TryMapFormat(selectedFormat, out TextureFormat mapped) ? mapped : generationFormat;
             if (GraphicsFormatUtility.IsCompressedFormat(explicitFormat))
                 return explicitFormat;
             if (profile.textureCompression == TextureImporterCompression.Uncompressed &&
-                (int)profile.format != -5 &&
-                (int)profile.format != -7)
+                (int)selectedFormat != -5 &&
+                (int)selectedFormat != -7)
                 return null;
             return GetAutomaticCompressedFormat(
                 platformName,
                 channels,
                 profile.crunchedCompression ||
-                (int)profile.format == -5);
+                (int)selectedFormat == -5);
         }
 
         private static bool IsAutomaticFormat(TextureImporterFormat format) =>
@@ -218,10 +310,15 @@ namespace UniMSDF {
                 channels == 1 ? TextureFormat.BC4 : TextureFormat.BC7,
         };
 
-        private static TextureFormat MapFormat(TextureImporterFormat format) {
-            if (Enum.TryParse(format.ToString(), out TextureFormat result))
-                return result;
-            return TextureFormat.RGBA32;
+        private static bool TryMapFormat(TextureImporterFormat format, out TextureFormat result) {
+            result = default;
+            if (format == TextureImporterFormat.ETC2_RGB4) {
+                result = TextureFormat.ETC2_RGB;
+                return true;
+            }
+            return Enum.IsDefined(typeof(TextureImporterFormat), format) &&
+                Enum.TryParse(format.ToString(), out result) &&
+                Enum.IsDefined(typeof(TextureFormat), result);
         }
 
         private static TextureImporterFormat ToImporterFormat(TextureFormat legacyFormat, TextureImporterFormat fallback) =>

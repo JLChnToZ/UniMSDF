@@ -4,6 +4,7 @@ Shader "Unlit/MSDF Preview" {
         _Color ("Color", Color) = (1 ,1, 1, 1)
         _Threshold ("Threshold", Range(0, 1)) = 0.5
         _Smoothness ("Smoothness", Range(0, 1)) = 0.1
+        [KeywordEnum(SDF, PSDF, MSDF, MTSDF)] _Mode ("Mode", Int) = 0
     }
     SubShader {
         Tags { "RenderType"="Opaque" }
@@ -11,6 +12,7 @@ Shader "Unlit/MSDF Preview" {
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma shader_feature_local _ _MODE_SDF _MODE_PSDF _MODE_MSDF _MODE_MTSDF
 
             #include "UnityCG.cginc"
 
@@ -41,7 +43,13 @@ Shader "Unlit/MSDF Preview" {
             }
 
             fixed4 frag (v2f i) : SV_Target {
-                return _Color * smoothstep(_Threshold - _Smoothness, _Threshold + _Smoothness, median(tex2D(_MainTex, i.uv).rgb));
+                float value = 0;
+                #if defined(_MODE_SDF) || defined(_MODE_PSDF)
+                    value = tex2D(_MainTex, i.uv).r;
+                #elif defined(_MODE_MSDF) || defined(_MODE_MTSDF)
+                    value = median(tex2D(_MainTex, i.uv).rgb);
+                #endif
+                return _Color * smoothstep(_Threshold - _Smoothness, _Threshold + _Smoothness, value);
             }
             ENDCG
         }

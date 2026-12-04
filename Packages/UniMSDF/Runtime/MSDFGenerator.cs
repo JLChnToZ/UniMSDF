@@ -69,20 +69,31 @@ namespace UniMSDF {
                 SDFMipFilter.Box : config.mipmapFilter;
             var graphicsFormat = GraphicsFormatUtility.GetLinearFormat(config.graphicsFormat);
             MSDFBitmapPacker.ValidateFormat(graphicsFormat, RequiredChannelCount(config.sdfType));
+            if (graphicsFormat == GraphicsFormat.R16G16B16_UNorm) {
+                Debug.LogWarning("UniMSDF: RGB48 is not portable for GPU sampling; generating RGBA64 instead.");
+                graphicsFormat = GraphicsFormat.R16G16B16A16_UNorm;
+            }
             bool generateMipmaps = mipmapFilter != SDFMipFilter.None;
+            bool ignoreMipmapLimit = generateMipmaps && config.ignoreMipmapLimit;
+            string mipmapLimitGroup = generateMipmaps ? config.mipmapLimitGroup ?? "" : "";
+            int mipCount = generateMipmaps ? Texture.GenerateAllMips : 1;
+            TextureCreationFlags flags = generateMipmaps ? TextureCreationFlags.MipChain : TextureCreationFlags.None;
+            if (ignoreMipmapLimit)
+                flags |= TextureCreationFlags.IgnoreMipmapLimit;
             Texture2D texture;
-            // The TextureFormat overload permits Unity to upload RGB textures on GPUs
-            // that cannot sample three-component GraphicsFormats directly.
+            // Unity can upload RGB24 on GPUs that cannot sample its GraphicsFormat directly.
             if (graphicsFormat == GraphicsFormatUtility.GetGraphicsFormat(TextureFormat.RGB24, false)) {
-                texture = new Texture2D(textureSize.x, textureSize.y, TextureFormat.RGB24, generateMipmaps, true);
-            } else if (graphicsFormat == GraphicsFormatUtility.GetGraphicsFormat(TextureFormat.RGB48, false)) {
-                texture = new Texture2D(textureSize.x, textureSize.y, TextureFormat.RGB48, generateMipmaps, true);
+                texture = new Texture2D(
+                    textureSize.x, textureSize.y, TextureFormat.RGB24, mipCount, true, false,
+                    ignoreMipmapLimit, mipmapLimitGroup);
             } else {
                 texture = new Texture2D(
                     textureSize.x,
                     textureSize.y,
                     graphicsFormat,
-                    generateMipmaps ? TextureCreationFlags.MipChain : TextureCreationFlags.None);
+                    mipCount,
+                    mipmapLimitGroup,
+                    flags);
             }
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.filterMode = FilterMode.Bilinear;
@@ -262,6 +273,8 @@ namespace UniMSDF {
         public SDFMipFilter mipmapFilter;
         // Retained for callers compiled against the earlier boolean mipmap setting.
         public bool mipmap;
+        public bool ignoreMipmapLimit;
+        public string mipmapLimitGroup = "";
         public int maxTextureSize;
         public MSDFResizeAlgorithm resizeAlgorithm = MSDFResizeAlgorithm.Mitchell;
         public PowerOfTwoStrategy powerOfTwoStrategy;

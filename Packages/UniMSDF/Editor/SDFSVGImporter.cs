@@ -6,9 +6,15 @@ using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
 
 namespace UniMSDF {
-    [ScriptedImporter(7, "sdf.svg", AllowCaching = true)]
+
+#if UNIMSDF_DISABLE_DEFAULT_SVG_IMPORTER
+    [ScriptedImporter(11, new string[] { "sdf.svg", "psdf.svg", "msdf.svg", "mtsdf.svg" }, new string[] { "svg" }, AllowCaching = true)]
+#else
+    [ScriptedImporter(11, "svg", AllowCaching = true)]
+#endif
     public class SDFSVGImporter : ScriptedImporter {
         internal const TextureFormat NoLegacyTextureFormat = (TextureFormat)(-1);
         static Shader previewShader;
@@ -40,6 +46,12 @@ namespace UniMSDF {
 
         [Tooltip("Mipmap generation and downsampling filter. None disables mipmaps.")]
         public SDFMipFilter mipmapFilter = SDFMipFilter.None;
+
+        [Tooltip("Ignore the global and group mipmap limits when mipmaps are enabled.")]
+        public bool ignoreMipmapLimit;
+
+        [Tooltip("Texture mipmap limit group. Empty uses the global mipmap limit.")]
+        public string mipmapLimitGroup = "";
 
         [Tooltip("How dimensions rounded to power-of-two values affect geometry.")]
         public PowerOfTwoStrategy powerOfTwoStrategy = PowerOfTwoStrategy.None;
@@ -83,6 +95,8 @@ namespace UniMSDF {
                 ResolvedSDFSVGTextureSettings textureSettings =
                     SDFSVGTextureSettingsResolver.Resolve(
                         platformSettings, ctx.selectedBuildTarget, resolvedType);
+                if (!string.IsNullOrEmpty(textureSettings.warning))
+                    ctx.LogImportWarning($"UniMSDF: {textureSettings.warning}");
                 MSDFGenerationResult result = MSDFGenerator.GenerateWithLayout(new GeneratorConfig {
                     sdfType = resolvedType,
                     graphicsFormat = GraphicsFormatUtility.GetGraphicsFormat(
@@ -92,6 +106,8 @@ namespace UniMSDF {
                     resizeAlgorithm = ToResizeAlgorithm(textureSettings.resizeAlgorithm),
                     scale = scale,
                     mipmapFilter = ResolveMipFilter(mipmap, mipmapFilter),
+                    ignoreMipmapLimit = ignoreMipmapLimit,
+                    mipmapLimitGroup = mipmapLimitGroup,
                     powerOfTwoStrategy = powerOfTwoStrategy,
                     overlapSupport = overlapSupport,
                     errorCorrection = errorCorrection,
@@ -103,22 +119,39 @@ namespace UniMSDF {
 
                 texture.name = Path.GetFileNameWithoutExtension(ctx.assetPath);
                 if (textureSettings.compressionFormat.HasValue) {
-                    EditorUtility.CompressTexture(
-                        texture,
-                        textureSettings.compressionFormat.Value,
-                        textureSettings.compressionQuality);
+                    TextureFormat compressedFormat = textureSettings.compressionFormat.Value;
+                    if (!SDFSVGTextureSettingsResolver.CanCompressDimensions(
+                        compressedFormat, texture.width, texture.height, texture.mipmapCount > 1)) {
+                        ctx.LogImportWarning($"UniMSDF: {compressedFormat} cannot compress a {texture.width}x{texture.height} texture with these mipmap settings; using uncompressed {texture.format}.");
+                    } else {
+                        EditorUtility.CompressTexture(texture, compressedFormat, textureSettings.compressionQuality);
+                        if (texture.mipmapCount > 1)
+                            texture.ignoreMipmapLimit = ignoreMipmapLimit;
+                        if (texture.format != compressedFormat)
+                            ctx.LogImportWarning($"UniMSDF: compression to {compressedFormat} failed; using uncompressed {texture.format}.");
+                    }
                 }
 
-                thumb = GenerateThumb(texture, result.viewportRect);
+                thumb = GenerateThumb(texture, resolvedType, result.viewportRect);
                 ctx.AddObjectToAsset("MainTexture", texture, thumb);
                 ctx.SetMainObject(texture);
 
                 if (sprite != null && sprite.createSprite) {
+                    float spritePixelsPerUnit = sprite.pixelsPerUnit;
+                    if (powerOfTwoStrategy == PowerOfTwoStrategy.NextStretch) {
+                        double horizontalScale = result.viewportRect.width /
+                            (result.originalViewportSize.x * (double)scale);
+                        double verticalScale = result.viewportRect.height /
+                            (result.originalViewportSize.y * (double)scale);
+                        spritePixelsPerUnit = (float)(spritePixelsPerUnit *
+                            Math.Sqrt(horizontalScale * verticalScale));
+                    }
                     spriteAsset = SDFSVGSpriteFactory.Create(
                         texture,
                         result.viewportRect,
-                        GetSpriteName(ctx.assetPath),
-                        sprite
+                        GetAssetName(ctx.assetPath),
+                        sprite,
+                        spritePixelsPerUnit
                     );
                     ctx.AddObjectToAsset("MainSprite", spriteAsset);
                 }
@@ -146,25 +179,35 @@ namespace UniMSDF {
                 return explicitType;
             if (assetPath.EndsWith(".sdf.svg", StringComparison.OrdinalIgnoreCase))
                 return SDFType.SDF;
+            if (assetPath.EndsWith(".psdf.svg", StringComparison.OrdinalIgnoreCase))
+                return SDFType.PSDF;
             if (assetPath.EndsWith(".msdf.svg", StringComparison.OrdinalIgnoreCase))
                 return SDFType.MSDF;
-            throw new ArgumentException(
-                $"'{assetPath}' is not a compound UniMSDF asset. Rename it to .sdf.svg or .msdf.svg.",
-                nameof(assetPath));
+            if (assetPath.EndsWith(".mtsdf.svg", StringComparison.OrdinalIgnoreCase))
+                return SDFType.MTSDF;
+            return explicitType;
         }
 
         public static bool IsSupportedPath(string assetPath) =>
             assetPath.EndsWith(".sdf.svg", StringComparison.OrdinalIgnoreCase) ||
-            assetPath.EndsWith(".msdf.svg", StringComparison.OrdinalIgnoreCase);
+            assetPath.EndsWith(".psdf.svg", StringComparison.OrdinalIgnoreCase) ||
+            assetPath.EndsWith(".msdf.svg", StringComparison.OrdinalIgnoreCase) ||
+            assetPath.EndsWith(".mtsdf.svg", StringComparison.OrdinalIgnoreCase);
 
-        public static string GetSpriteName(string assetPath) {
+        public static string GetAssetName(string assetPath) {
             string name = Path.GetFileName(assetPath);
             const string sdfSuffix = ".sdf.svg";
-            const string msdfSuffix = ".msdf.svg";
             if (name.EndsWith(sdfSuffix, StringComparison.OrdinalIgnoreCase))
                 return name.Substring(0, name.Length - sdfSuffix.Length);
+            const string psdfSuffix = ".psdf.svg";
+            if (name.EndsWith(psdfSuffix, StringComparison.OrdinalIgnoreCase))
+                return name.Substring(0, name.Length - psdfSuffix.Length);
+            const string msdfSuffix = ".msdf.svg";
             if (name.EndsWith(msdfSuffix, StringComparison.OrdinalIgnoreCase))
                 return name.Substring(0, name.Length - msdfSuffix.Length);
+            const string mtsdfSuffix = ".mtsdf.svg";
+            if (name.EndsWith(mtsdfSuffix, StringComparison.OrdinalIgnoreCase))
+                return name.Substring(0, name.Length - mtsdfSuffix.Length);
             return Path.GetFileNameWithoutExtension(name);
         }
 
@@ -181,7 +224,7 @@ namespace UniMSDF {
         private static MSDFResizeAlgorithm ToResizeAlgorithm(TextureResizeAlgorithm algorithm) =>
             algorithm == TextureResizeAlgorithm.Bilinear ? MSDFResizeAlgorithm.Bilinear : MSDFResizeAlgorithm.Mitchell;
 
-        private static Texture2D GenerateThumb(Texture2D source, Rect rect) {
+        private static Texture2D GenerateThumb(Texture2D source, SDFType type, Rect rect) {
             const int thumbSize = 16;
             if (previewMaterial == null) {
                 if (previewShader == null) previewShader = Shader.Find("Unlit/MSDF Preview");
@@ -197,6 +240,10 @@ namespace UniMSDF {
                 width *= thumbSize / height;
                 height = thumbSize;
             }
+            TogglePreviewMaterialKeyword("_MODE_SDF", type == SDFType.SDF);
+            TogglePreviewMaterialKeyword("_MODE_PSDF", type == SDFType.PSDF);
+            TogglePreviewMaterialKeyword("_MODE_MSDF", type == SDFType.MSDF);
+            TogglePreviewMaterialKeyword("_MODE_MTSDF", type == SDFType.MTSDF);
             float scaleX = width / rect.width;
             float scaleY = height / rect.height;
             var renderTexture = RenderTexture.GetTemporary(Mathf.CeilToInt(source.width * scaleX), Mathf.CeilToInt(source.height * scaleY));
@@ -209,6 +256,14 @@ namespace UniMSDF {
             RenderTexture.active = previous;
             RenderTexture.ReleaseTemporary(renderTexture);
             return result;
+        }
+
+        private static void TogglePreviewMaterialKeyword(string keyword, bool enable) {
+            var localKeyword = new LocalKeyword(previewShader, keyword);
+            if (enable)
+                previewMaterial.EnableKeyword(localKeyword);
+            else
+                previewMaterial.DisableKeyword(localKeyword);
         }
     }
 }
