@@ -13,12 +13,12 @@ ScriptedImporter:
   textureFormat: -1
   distanceRangeLower: -1
   distanceRangeUpper: 1
-  scale: 3
+  scale: 2.65
   mipmap: 0
   mipmapFilter: 2
   ignoreMipmapLimit: 0
   mipmapLimitGroup: 
-  powerOfTwoStrategy: 2
+  powerOfTwoStrategy: 1
   overlapSupport: 1
   errorCorrection:
     errorCorrectionMode: 2
