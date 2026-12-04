@@ -37,9 +37,11 @@ namespace UniMSDF {
         public override void OnInspectorGUI() {
             serializedObject.Update();
 
+            EditorGUILayout.LabelField("Main Configuration", EditorStyles.boldLabel);
             bool usesMultichannelMode = DrawGenerationMode();
             Property(nameof(SDFSVGImporter.scale), "Scale");
             Property(nameof(SDFSVGImporter.powerOfTwoStrategy), "Power-of-Two Sizing");
+            DrawDistanceRange();
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Generation Quality", EditorStyles.boldLabel);
@@ -53,7 +55,6 @@ namespace UniMSDF {
             EditorGUILayout.LabelField("Texture", EditorStyles.boldLabel);
             DrawPlatformSettings();
             DrawMipmapFilter();
-            DrawDistanceRange();
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Sprite", EditorStyles.boldLabel);
@@ -183,9 +184,6 @@ namespace UniMSDF {
                 EditorGUILayout.HelpBox(
                     "A saved mipmap limit group is missing. Unless limits are ignored, Unity uses the global limit until the group exists.",
                     MessageType.Warning);
-            EditorGUILayout.HelpBox(
-                "Mipmap streaming is unavailable for generated textures in Unity's public API.",
-                MessageType.Info);
         }
 
         private void DrawSpriteSettings() {

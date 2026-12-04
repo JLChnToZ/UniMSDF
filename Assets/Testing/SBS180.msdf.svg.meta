@@ -18,7 +18,7 @@ ScriptedImporter:
   mipmapFilter: 2
   ignoreMipmapLimit: 0
   mipmapLimitGroup: 
-  powerOfTwoStrategy: 2
+  powerOfTwoStrategy: 1
   overlapSupport: 1
   errorCorrection:
     errorCorrectionMode: 2
