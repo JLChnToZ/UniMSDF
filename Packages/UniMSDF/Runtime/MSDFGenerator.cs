@@ -21,7 +21,7 @@ namespace UniMSDF {
         public static MSDFGenerationResult GenerateWithLayout(GeneratorConfig config, string svgData) {
             ValidateConfig(config);
             using var shape = SVGToShapeConverter.Convert(svgData, out var originalSize, Allocator.TempJob);
-            if (!isfinite(originalSize.x) || !isfinite(originalSize.y) || originalSize.x <= 0f || originalSize.y <= 0f)
+            if (!all(isfinite(originalSize)) || !all(originalSize > 0f))
                 throw new InvalidOperationException("SVG does not define a valid positive size. Provide width/height or a valid viewBox.");
 
             float2 scaledSize = originalSize * config.scale;
@@ -47,9 +47,9 @@ namespace UniMSDF {
                     $"Resolved texture size {sourceTextureSize.x}x{sourceTextureSize.y} exceeds this platform's maximum of {SystemInfo.maxTextureSize}.");
             var textureSize = ResolveOutputSize(
                 sourceTextureSize, config.maxTextureSize, config.powerOfTwoStrategy);
-            float outputScale = min(
-                (float)textureSize.x / sourceTextureSize.x,
-                (float)textureSize.y / sourceTextureSize.y);
+            float2 outputScaleVector = new float2(textureSize.x, textureSize.y) /
+                new float2(sourceTextureSize.x, sourceTextureSize.y);
+            float outputScale = cmin(outputScaleVector);
             float2 imageScale = config.powerOfTwoStrategy == PowerOfTwoStrategy.NextStretch ?
                 new float2(sourceTextureSize.x, sourceTextureSize.y) / originalSize :
                 float2(config.scale);
@@ -193,13 +193,13 @@ namespace UniMSDF {
                 (sourceSize.x <= maxTextureSize && sourceSize.y <= maxTextureSize))
                 return sourceSize;
             float factor = min(1f, (float)maxTextureSize / max(sourceSize.x, sourceSize.y));
-            int width = max(1, (int)floor(sourceSize.x * factor));
-            int height = max(1, (int)floor(sourceSize.y * factor));
+            int2 outputSize = max(1, (int2)floor(factor * new float2(sourceSize.x, sourceSize.y)));
             if (powerOfTwoStrategy != PowerOfTwoStrategy.None) {
-                width = PreviousPowerOfTwo(min(width, maxTextureSize));
-                height = PreviousPowerOfTwo(min(height, maxTextureSize));
+                outputSize = int2(
+                    PreviousPowerOfTwo(min(outputSize.x, maxTextureSize)),
+                    PreviousPowerOfTwo(min(outputSize.y, maxTextureSize)));
             }
-            return new Vector2Int(width, height);
+            return new Vector2Int(outputSize.x, outputSize.y);
         }
 
         private static int PreviousPowerOfTwo(int value) {
@@ -209,11 +209,12 @@ namespace UniMSDF {
         }
 
         private static void ClampRectToTexture(ref Rect rect, Vector2Int textureSize) {
-            float left = clamp(rect.xMin, 0f, textureSize.x);
-            float bottom = clamp(rect.yMin, 0f, textureSize.y);
-            float right = clamp(rect.xMax, left, textureSize.x);
-            float top = clamp(rect.yMax, bottom, textureSize.y);
-            rect = new Rect(left, bottom, right - left, top - bottom);
+            float2 lower = clamp(float2(rect.xMin, rect.yMin), 0f,
+                float2(textureSize.x, textureSize.y));
+            float2 upper = clamp(float2(rect.xMax, rect.yMax), lower,
+                float2(textureSize.x, textureSize.y));
+            float2 size = upper - lower;
+            rect = new Rect(lower.x, lower.y, size.x, size.y);
         }
 
         private static void DestroyImmediate(Texture2D texture) => UnityEngine.Object.DestroyImmediate(texture);

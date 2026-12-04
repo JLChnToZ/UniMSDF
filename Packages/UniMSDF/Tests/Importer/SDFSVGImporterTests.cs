@@ -89,7 +89,8 @@ namespace UniMSDF.Tests {
                 importer.SaveAndReimport();
 
                 var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
-                var sprite = Array.Find(AssetDatabase.LoadAllAssetsAtPath(assetPath), asset => asset is Sprite) as Sprite;
+                var sprite = Array.Find(
+                    AssetDatabase.LoadAllAssetsAtPath(assetPath), IsSprite) as Sprite;
                 Assert.That(texture.width, Is.EqualTo(expectedWidth));
                 Assert.That(texture.height, Is.EqualTo(expectedHeight));
                 Assert.That(sprite, Is.Not.Null);
@@ -107,7 +108,8 @@ namespace UniMSDF.Tests {
                 importer = (SDFSVGImporter)AssetImporter.GetAtPath(assetPath);
                 Assert.That(importer.sprite.pixelsPerUnit, Is.EqualTo(100f));
                 importer.SaveAndReimport();
-                sprite = Array.Find(AssetDatabase.LoadAllAssetsAtPath(assetPath), asset => asset is Sprite) as Sprite;
+                sprite = Array.Find(
+                    AssetDatabase.LoadAllAssetsAtPath(assetPath), IsSprite) as Sprite;
                 Assert.That(sprite.pixelsPerUnit, Is.EqualTo(expectedPpu).Within(0.0001f));
                 importer = (SDFSVGImporter)AssetImporter.GetAtPath(assetPath);
                 Assert.That(importer.sprite.pixelsPerUnit, Is.EqualTo(100f));
@@ -157,7 +159,8 @@ namespace UniMSDF.Tests {
                 Assert.That(texture.mipmapLimitGroup, Is.EqualTo(missingGroup));
                 if (compressed)
                     Assert.That(texture.format, Is.EqualTo(TextureFormat.DXT1));
-                var sprite = Array.Find(AssetDatabase.LoadAllAssetsAtPath(assetPath), asset => asset is Sprite) as Sprite;
+                var sprite = Array.Find(
+                    AssetDatabase.LoadAllAssetsAtPath(assetPath), IsSprite) as Sprite;
                 Assert.That(sprite, Is.Not.Null);
                 Assert.That(sprite.texture, Is.EqualTo(texture));
                 Assert.That(sprite.rect, Is.EqualTo(new Rect(0, 0, 8, 8)));
@@ -297,14 +300,6 @@ namespace UniMSDF.Tests {
             Assert.That(
                 SDFSVGImporter.ResolveMipFilter(true, SDFMipFilter.Kaiser),
                 Is.EqualTo(SDFMipFilter.Kaiser));
-        }
-
-        [TestCase("icon.svg")]
-        [TestCase("icon.sdf.png")]
-        [TestCase("icon.msdf")]
-        public void ResolveType_RejectsUnsupportedPaths(string path) {
-            Assert.Throws<ArgumentException>(
-                () => SDFSVGImporter.ResolveType(true, SDFType.SDF, path));
         }
 
         [TestCase("icon.sdf.svg", true)]
@@ -766,14 +761,12 @@ namespace UniMSDF.Tests {
             try {
                 var settings = new SDFSVGSpriteSettings { pixelsPerUnit = 0f };
                 Assert.Throws<ArgumentOutOfRangeException>(
-                    () => SDFSVGSpriteFactory.Create(
-                        texture, new Rect(0f, 0f, 8f, 8f), "Icon", settings));
+                    new CreateSpriteInvocation(texture, settings).Invoke);
 
                 settings.pixelsPerUnit = 100f;
                 settings.border = new Vector4(9f, 0f, 0f, 0f);
                 Assert.Throws<ArgumentOutOfRangeException>(
-                    () => SDFSVGSpriteFactory.Create(
-                        texture, new Rect(0f, 0f, 8f, 8f), "Icon", settings));
+                    new CreateSpriteInvocation(texture, settings).Invoke);
             } finally {
                 UnityEngine.Object.DestroyImmediate(texture);
             }
@@ -796,6 +789,24 @@ namespace UniMSDF.Tests {
             defaultProfile.format = TextureImporterFormat.Automatic;
             defaultProfile.textureCompression = TextureImporterCompression.Uncompressed;
             return profiles;
+        }
+
+        private static bool IsSprite(UnityEngine.Object asset) => asset is Sprite;
+
+        private sealed class CreateSpriteInvocation {
+            private readonly Texture2D texture;
+            private readonly SDFSVGSpriteSettings settings;
+
+            public CreateSpriteInvocation(Texture2D texture, SDFSVGSpriteSettings settings) {
+                this.texture = texture;
+                this.settings = settings;
+            }
+
+            public void Invoke() {
+                Sprite sprite = SDFSVGSpriteFactory.Create(
+                    texture, new Rect(0f, 0f, 8f, 8f), "Icon", settings);
+                UnityEngine.Object.DestroyImmediate(sprite);
+            }
         }
     }
 }

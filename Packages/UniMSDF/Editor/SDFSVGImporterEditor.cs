@@ -15,7 +15,8 @@ namespace UniMSDF {
             new Dictionary<string, GUIContent>(StringComparer.Ordinal);
         private static readonly int[] MaxTextureSizes =
             { 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384 };
-        private static readonly string[] MaxTextureSizeLabels = Array.ConvertAll(MaxTextureSizes, static value => value.ToString());
+        private static readonly string[] MaxTextureSizeLabels =
+            Array.ConvertAll(MaxTextureSizes, MaxTextureSizeToString);
 
         private static GUIContent[] PlatformContent;
         private static readonly GUIContent reusableContent = new GUIContent();
@@ -505,6 +506,8 @@ namespace UniMSDF {
             left.compressionQuality == right.compressionQuality &&
             left.crunchedCompression == right.crunchedCompression &&
             left.warning == right.warning;
+
+        private static string MaxTextureSizeToString(int value) => value.ToString();
 
         private static GUIContent Content(string text, string tooltip = null) {
             reusableContent.text = text;

@@ -40,27 +40,23 @@ namespace UniMSDF.MSDFGenCSharp {
 
         // Bilinear interpolation at logical position pos
         private static void InterpolateLogical(NativeFloatBitmap sdf, float2 pos, bool invY, Span<float> result) {
-            float px = clamp(pos.x, 0f, sdf.width);
-            float py = clamp(pos.y, 0f, sdf.height);
-            px -= 0.5F;
-            py -= 0.5F;
-            int l = (int)floor(px);
-            int b = (int)floor(py);
-            int r = l + 1;
-            int t = b + 1;
-            float lr = px - l;
-            float bt = py - b;
-            l = clamp(l, 0, sdf.width - 1);
-            r = clamp(r, 0, sdf.width - 1);
-            b = clamp(b, 0, sdf.height - 1);
-            t = clamp(t, 0, sdf.height - 1);
+            float2 pixel = clamp(pos, 0f, float2(sdf.width, sdf.height)) - 0.5f;
+            int2 coordinate0 = (int2)floor(pixel);
+            int2 coordinate1 = coordinate0 + 1;
+            float2 fraction = pixel - coordinate0;
+            coordinate0 = clamp(coordinate0, 0, int2(sdf.width - 1, sdf.height - 1));
+            coordinate1 = clamp(coordinate1, 0, int2(sdf.width - 1, sdf.height - 1));
+            int l = coordinate0.x;
+            int b = coordinate0.y;
+            int r = coordinate1.x;
+            int t = coordinate1.y;
             int physB = invY ? sdf.height - 1 - b : b;
             int physT = invY ? sdf.height - 1 - t : t;
             for (int i = 0; i < 3 && i < sdf.channels; i++)
                 result[i] = lerp(
-                    lerp(sdf[l, physB, i], sdf[r, physB, i], lr),
-                    lerp(sdf[l, physT, i], sdf[r, physT, i], lr),
-                    bt);
+                    lerp(sdf[l, physB, i], sdf[r, physB, i], fraction.x),
+                    lerp(sdf[l, physT, i], sdf[r, physT, i], fraction.x),
+                    fraction.y);
         }
 
         // Mark four corner texels around a shape corner as protected
@@ -74,11 +70,13 @@ namespace UniMSDF.MSDFGenCSharp {
                     int commonColor = (int)(prevEdge.color & edge.color);
                     // Color changes = corner
                     if ((commonColor & (commonColor - 1)) == 0) {
-                        var p = transformation.Project(edge.Point(0));
-                        int l = (int)floor(p.x - 0.5F);
-                        int b = (int)floor(p.y - 0.5F);
-                        int rr = l + 1;
-                        int tt = b + 1;
+                        int2 coordinate = (int2)floor(
+                            transformation.Project(edge.Point(0)) - 0.5f);
+                        int2 nextCoordinate = coordinate + 1;
+                        int l = coordinate.x;
+                        int b = coordinate.y;
+                        int rr = nextCoordinate.x;
+                        int tt = nextCoordinate.y;
                         if (l < width && b < height && rr >= 0 && tt >= 0) {
                             if (l >= 0 && b >= 0) s[PhysRow(b, invY) * width + l] |= StencilFlags.Protected;
                             if (rr < width && b >= 0) s[PhysRow(b, invY) * width + rr] |= StencilFlags.Protected;
@@ -99,7 +97,11 @@ namespace UniMSDF.MSDFGenCSharp {
             Span<float> lb = stackalloc float[3], rb = stackalloc float[3], lt = stackalloc float[3], rt2 = stackalloc float[3];
 
             float delta1 = transformation.distanceMapping.MapDelta(1);
-            float hRadius = protectionRadiusTolerance * length(transformation.UnprojectVector(float2(delta1, 0f)));
+            float3 radius = protectionRadiusTolerance * float3(
+                length(transformation.UnprojectVector(float2(delta1, 0f))),
+                length(transformation.UnprojectVector(float2(0f, delta1))),
+                length(transformation.UnprojectVector(float2(delta1))));
+            float hRadius = radius.x;
             for (int pr = 0; pr < height; pr++) {
                 GetPixel3(sdf, 0, pr, left);
                 GetPixel3(sdf, 1, pr, right);
@@ -118,7 +120,7 @@ namespace UniMSDF.MSDFGenCSharp {
             }
 
             // Vertical pairs
-            float vRadius = protectionRadiusTolerance * length(transformation.UnprojectVector(float2(0f, delta1)));
+            float vRadius = radius.y;
             for (int pr = 0; pr < height - 1; pr++) {
                 for (int x = 0; x < width; x++) {
                     GetPixel3(sdf, x, pr, bottom);
@@ -135,7 +137,7 @@ namespace UniMSDF.MSDFGenCSharp {
             }
 
             // Diagonal pairs
-            float dRadius = protectionRadiusTolerance * length(transformation.UnprojectVector(float2(delta1)));
+            float dRadius = radius.z;
             for (int pr = 0; pr < height - 1; pr++) {
                 GetPixel3(sdf, 0, pr, lb);
                 GetPixel3(sdf, 1, pr, rb);
@@ -175,9 +177,13 @@ namespace UniMSDF.MSDFGenCSharp {
         public void FindErrors(NativeFloatBitmap sdf) {
             var s = stencil.AsSpan();
             float delta1 = transformation.distanceMapping.MapDelta(1);
-            float hSpan = minDeviationRatio * length(transformation.UnprojectVector(float2(delta1, 0f)));
-            float vSpan = minDeviationRatio * length(transformation.UnprojectVector(float2(0f, delta1)));
-            float dSpan = minDeviationRatio * length(transformation.UnprojectVector(float2(delta1, delta1)));
+            float3 span = minDeviationRatio * float3(
+                length(transformation.UnprojectVector(float2(delta1, 0f))),
+                length(transformation.UnprojectVector(float2(0f, delta1))),
+                length(transformation.UnprojectVector(float2(delta1))));
+            float hSpan = span.x;
+            float vSpan = span.y;
+            float dSpan = span.z;
 
             Span<float> c = stackalloc float[3], nb = stackalloc float[3];
             Span<float> l2 = stackalloc float[3], b2 = stackalloc float[3], r2 = stackalloc float[3], t2 = stackalloc float[3];
@@ -221,9 +227,13 @@ namespace UniMSDF.MSDFGenCSharp {
             where TSelector : unmanaged, IEdgeSelector<TSelector, float> {
             bool invY = shape.inverseYAxis;
             float delta1 = transformation.distanceMapping.MapDelta(1);
-            float hSpan = minDeviationRatio * length(transformation.UnprojectVector(float2(delta1, 0f)));
-            float vSpan = minDeviationRatio * length(transformation.UnprojectVector(float2(0f, delta1)));
-            float dSpan = minDeviationRatio * length(transformation.UnprojectVector(float2(delta1, delta1)));
+            float3 span = minDeviationRatio * float3(
+                length(transformation.UnprojectVector(float2(delta1, 0f))),
+                length(transformation.UnprojectVector(float2(0f, delta1))),
+                length(transformation.UnprojectVector(float2(delta1))));
+            float hSpan = span.x;
+            float vSpan = span.y;
+            float dSpan = span.z;
 
             // Build the distance finder
             using var finder = new ShapeDistanceFinder<TCombiner, TSelector, float>(shape);
@@ -351,10 +361,9 @@ namespace UniMSDF.MSDFGenCSharp {
             if (denom == 0) return false;
             float t = (a[ch] - 0.5f) / denom;
             if (t > 0 && t < 1) {
-                float c0 = lerp(a[0], b[0], t);
-                float c1 = lerp(a[1], b[1], t);
-                float c2 = lerp(a[2], b[2], t);
-                return MathUtils.Median(c0, c1, c2) == (ch == 0 ? c0 : ch == 1 ? c1 : c2);
+                float3 interpolated = lerp(ToFloat3(a), ToFloat3(b), t);
+                return MathUtils.Median(interpolated.x, interpolated.y, interpolated.z) ==
+                    interpolated[ch];
             }
             return false;
         }
@@ -372,19 +381,21 @@ namespace UniMSDF.MSDFGenCSharp {
         }
 
         private static float InterpolatedMedianLinear(ReadOnlySpan<float> a, ReadOnlySpan<float> b, float t)
-            => MathUtils.Median(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
+            => Median(lerp(ToFloat3(a), ToFloat3(b), t));
 
         private static float InterpolatedMedianBilinear(ReadOnlySpan<float> a, ReadOnlySpan<float> l, ReadOnlySpan<float> q, float t)
-            => MathUtils.Median(
-                t * (t * q[0] + l[0]) + a[0],
-                t * (t * q[1] + l[1]) + a[1],
-                t * (t * q[2] + l[2]) + a[2]);
+            => Median(t * (t * ToFloat3(q) + ToFloat3(l)) + ToFloat3(a));
 
         private static float InterpolatedMedianBilinear(float a0, float a1, float a2, float l0, float l1, float l2, float q0, float q1, float q2, float t)
-            => MathUtils.Median(
-                t * (t * q0 + l0) + a0,
-                t * (t * q1 + l1) + a1,
-                t * (t * q2 + l2) + a2);
+            => Median(
+                t * (t * float3(q0, q1, q2) + float3(l0, l1, l2)) +
+                float3(a0, a1, a2));
+
+        private static float3 ToFloat3(ReadOnlySpan<float> value) =>
+            float3(value[0], value[1], value[2]);
+
+        private static float Median(float3 value) =>
+            MathUtils.Median(value.x, value.y, value.z);
 
         // ── BaseArtifactClassifier ────────────────────────────────────────────────
 
@@ -459,13 +470,14 @@ namespace UniMSDF.MSDFGenCSharp {
         private static bool HasDiagonalArtifact(float am, ReadOnlySpan<float> a, ReadOnlySpan<float> b, ReadOnlySpan<float> c2, ReadOnlySpan<float> d, float span, bool protectedFlags) {
             float dm = MathUtils.Median(d[0], d[1], d[2]);
             if (abs(am - 0.5f) >= abs(dm - 0.5f)) {
-                float abc0 = a[0] - b[0] - c2[0], abc1 = a[1] - b[1] - c2[1], abc2 = a[2] - b[2] - c2[2];
-                float lv0 = -a[0] - abc0, lv1 = -a[1] - abc1, lv2 = -a[2] - abc2;
-                float qv0 = d[0] + abc0, qv1 = d[1] + abc1, qv2 = d[2] + abc2;
-                float tEx0 = -0.5F * lv0 / qv0, tEx1 = -0.5F * lv1 / qv1, tEx2 = -0.5F * lv2 / qv2;
-                return HasDiagonalArtifactInner(span, protectedFlags, am, dm, a, lv0, lv1, lv2, qv0, qv1, qv2, a[1] - a[0], b[1] - b[0] + c2[1] - c2[0], d[1] - d[0], tEx0, tEx1) ||
-                       HasDiagonalArtifactInner(span, protectedFlags, am, dm, a, lv0, lv1, lv2, qv0, qv1, qv2, a[2] - a[1], b[2] - b[1] + c2[2] - c2[1], d[2] - d[1], tEx1, tEx2) ||
-                       HasDiagonalArtifactInner(span, protectedFlags, am, dm, a, lv0, lv1, lv2, qv0, qv1, qv2, a[0] - a[2], b[0] - b[2] + c2[0] - c2[2], d[0] - d[2], tEx2, tEx0);
+                float3 av = ToFloat3(a);
+                float3 abc = av - ToFloat3(b) - ToFloat3(c2);
+                float3 lv = -av - abc;
+                float3 qv = ToFloat3(d) + abc;
+                float3 tEx = -0.5f * lv / qv;
+                return HasDiagonalArtifactInner(span, protectedFlags, am, dm, a, lv.x, lv.y, lv.z, qv.x, qv.y, qv.z, a[1] - a[0], b[1] - b[0] + c2[1] - c2[0], d[1] - d[0], tEx.x, tEx.y) ||
+                       HasDiagonalArtifactInner(span, protectedFlags, am, dm, a, lv.x, lv.y, lv.z, qv.x, qv.y, qv.z, a[2] - a[1], b[2] - b[1] + c2[2] - c2[1], d[2] - d[1], tEx.y, tEx.z) ||
+                       HasDiagonalArtifactInner(span, protectedFlags, am, dm, a, lv.x, lv.y, lv.z, qv.x, qv.y, qv.z, a[0] - a[2], b[0] - b[2] + c2[0] - c2[2], d[0] - d[2], tEx.z, tEx.x);
             }
             return false;
         }
@@ -500,13 +512,14 @@ namespace UniMSDF.MSDFGenCSharp {
             where TSelector : unmanaged, IEdgeSelector<TSelector, float> {
             float dm = MathUtils.Median(d[0], d[1], d[2]);
             if (abs(am - 0.5f) < abs(dm - 0.5f)) return false;
-            float abc0 = a[0] - b[0] - c2[0], abc1 = a[1] - b[1] - c2[1], abc2 = a[2] - b[2] - c2[2];
-            float lv0 = -a[0] - abc0, lv1 = -a[1] - abc1, lv2 = -a[2] - abc2;
-            float qv0 = d[0] + abc0, qv1 = d[1] + abc1, qv2 = d[2] + abc2;
-            float tEx0 = -0.5F * lv0 / qv0, tEx1 = -0.5F * lv1 / qv1, tEx2 = -0.5F * lv2 / qv2;
-            return HasDiagonalArtifactInnerShape(in checker, am, dm, a, lv0, lv1, lv2, qv0, qv1, qv2, direction, span, a[1] - a[0], b[1] - b[0] + c2[1] - c2[0], d[1] - d[0], tEx0, tEx1) ||
-                   HasDiagonalArtifactInnerShape(in checker, am, dm, a, lv0, lv1, lv2, qv0, qv1, qv2, direction, span, a[2] - a[1], b[2] - b[1] + c2[2] - c2[1], d[2] - d[1], tEx1, tEx2) ||
-                   HasDiagonalArtifactInnerShape(in checker, am, dm, a, lv0, lv1, lv2, qv0, qv1, qv2, direction, span, a[0] - a[2], b[0] - b[2] + c2[0] - c2[2], d[0] - d[2], tEx2, tEx0);
+            float3 av = ToFloat3(a);
+            float3 abc = av - ToFloat3(b) - ToFloat3(c2);
+            float3 lv = -av - abc;
+            float3 qv = ToFloat3(d) + abc;
+            float3 tEx = -0.5f * lv / qv;
+            return HasDiagonalArtifactInnerShape(in checker, am, dm, a, lv.x, lv.y, lv.z, qv.x, qv.y, qv.z, direction, span, a[1] - a[0], b[1] - b[0] + c2[1] - c2[0], d[1] - d[0], tEx.x, tEx.y) ||
+                   HasDiagonalArtifactInnerShape(in checker, am, dm, a, lv.x, lv.y, lv.z, qv.x, qv.y, qv.z, direction, span, a[2] - a[1], b[2] - b[1] + c2[2] - c2[1], d[2] - d[1], tEx.y, tEx.z) ||
+                   HasDiagonalArtifactInnerShape(in checker, am, dm, a, lv.x, lv.y, lv.z, qv.x, qv.y, qv.z, direction, span, a[0] - a[2], b[0] - b[2] + c2[0] - c2[2], d[0] - d[2], tEx.z, tEx.x);
         }
 
         private static bool HasDiagonalArtifactInnerShape<TCombiner, TSelector>(in ShapeArtifactChecker<TCombiner, TSelector> checker, float am, float dm, ReadOnlySpan<float> a, float l0, float l1, float l2, float q0, float q1, float q2, float2 direction, float span, float dA, float dBC, float dD, float tEx0, float tEx1)
@@ -583,11 +596,10 @@ namespace UniMSDF.MSDFGenCSharp {
                     InterpolateLogical(sdf, sdfCoord + tVector, invY, oldMSD);
                     float aWeight = (1 - abs(tVector.x)) * (1 - abs(tVector.y));
                     float aPSD = MathUtils.Median(msd[0], msd[1], msd[2]);
-                    float n0 = oldMSD[0] + aWeight * (aPSD - msd[0]);
-                    float n1 = oldMSD[1] + aWeight * (aPSD - msd[1]);
-                    float n2 = oldMSD[2] + aWeight * (aPSD - msd[2]);
+                    float3 updated =
+                        ToFloat3(oldMSD) + aWeight * (aPSD - ToFloat3(msd));
                     float oldPSD = MathUtils.Median(oldMSD[0], oldMSD[1], oldMSD[2]);
-                    float newPSD = MathUtils.Median(n0, n1, n2);
+                    float newPSD = Median(updated);
                     float refPSD = distanceMapping.Map(distFinder.Distance(shapeCoord + tVector * texelSize));
                     return minImproveRatio * abs(newPSD - refPSD) < abs(oldPSD - refPSD);
                 }

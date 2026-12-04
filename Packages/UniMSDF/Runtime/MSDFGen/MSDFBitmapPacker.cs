@@ -2,6 +2,7 @@ using System;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
+using Unity.Mathematics;
 using static Unity.Mathematics.math;
 
 namespace UniMSDF.MSDFGenCSharp {
@@ -116,11 +117,11 @@ namespace UniMSDF.MSDFGenCSharp {
                     using var packed = Pack<ushort>(bitmap, components, FloatToHalf);
                     texture.SetPixelData(packed, mipLevel);
                 } else {
-                    using var packed = Pack<ushort>(bitmap, components, v => (ushort)round(65535f * saturate(v)));
+                    using var packed = Pack<ushort>(bitmap, components, FloatToUnorm16);
                     texture.SetPixelData(packed, mipLevel);
                 }
             } else {
-                using var packed = Pack<float>(bitmap, components, v => v);
+                using var packed = Pack<float>(bitmap, components, Identity);
                 texture.SetPixelData(packed, mipLevel);
             }
         }
@@ -164,25 +165,32 @@ namespace UniMSDF.MSDFGenCSharp {
         private static byte PixelFloatToByte(float value) =>
             unchecked((byte)~(int)(255.5f - 255f * saturate(value)));
 
+        private static ushort FloatToUnorm16(float value) =>
+            (ushort)round(65535f * saturate(value));
+
+        private static float Identity(float value) => value;
+
         private static float SampleBilinear(
             NativeFloatBitmap source,
             float x,
             float y,
             int channel) {
-            int x0 = (int)floor(x);
-            int y0 = (int)floor(y);
-            int x1 = x0 + 1;
-            int y1 = y0 + 1;
-            float tx = x - x0;
-            float ty = y - y0;
-            x0 = clamp(x0, 0, source.width - 1);
-            x1 = clamp(x1, 0, source.width - 1);
-            y0 = clamp(y0, 0, source.height - 1);
-            y1 = clamp(y1, 0, source.height - 1);
+            float2 position = float2(x, y);
+            int2 coordinate0 = (int2)floor(position);
+            int2 coordinate1 = coordinate0 + 1;
+            float2 fraction = position - coordinate0;
+            coordinate0 = clamp(coordinate0, 0, int2(source.width - 1, source.height - 1));
+            coordinate1 = clamp(coordinate1, 0, int2(source.width - 1, source.height - 1));
             return lerp(
-                lerp(source[x0, y0, channel], source[x1, y0, channel], tx),
-                lerp(source[x0, y1, channel], source[x1, y1, channel], tx),
-                ty);
+                lerp(
+                    source[coordinate0.x, coordinate0.y, channel],
+                    source[coordinate1.x, coordinate0.y, channel],
+                    fraction.x),
+                lerp(
+                    source[coordinate0.x, coordinate1.y, channel],
+                    source[coordinate1.x, coordinate1.y, channel],
+                    fraction.x),
+                fraction.y);
         }
 
         private static float SampleBox(

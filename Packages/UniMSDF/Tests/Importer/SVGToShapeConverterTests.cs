@@ -1,6 +1,7 @@
 using System;
 using NUnit.Framework;
 using Unity.Collections;
+using Unity.Mathematics;
 
 namespace UniMSDF.Tests {
     public sealed class SVGToShapeConverterTests {
@@ -37,6 +38,52 @@ namespace UniMSDF.Tests {
         }
 
         [Test]
+        public void Convert_ComposesViewAndNestedAffineTransforms() {
+            const string svg =
+                "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='80' viewBox='10 20 50 40'>" +
+                "<g transform='translate(3 5)'><rect x='1' y='2' width='3' height='2' " +
+                "transform='matrix(2 1 -1 3 4 -2)'/></g></svg>";
+
+            using var shape = SVGToShapeConverter.Convert(svg, out _, Allocator.Temp);
+
+            AssertVertices(shape, new[] {
+                new float2(-6, -20), new float2(6, -14),
+                new float2(2, -2), new float2(-10, -8),
+            });
+        }
+
+        [Test]
+        public void Convert_ComposesTransformListInSvgOrder() {
+            const string svg =
+                "<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>" +
+                "<rect width='2' height='1' transform='translate(10 20) scale(2 3) rotate(90)'/>" +
+                "</svg>";
+
+            using var shape = SVGToShapeConverter.Convert(svg, out _, Allocator.Temp);
+
+            AssertVertices(shape, new[] {
+                new float2(10, 20), new float2(10, 26),
+                new float2(8, 26), new float2(8, 20),
+            });
+        }
+
+        private static void AssertVertices(MSDFGenCSharp.Shape shape, float2[] expected) {
+            Assert.That(shape.contours.Length, Is.EqualTo(1));
+            var edges = shape.contours[0].edges;
+            Assert.That(edges.Length, Is.EqualTo(expected.Length));
+            foreach (var vertex in expected) {
+                bool found = false;
+                foreach (var edge in edges) {
+                    if (math.lengthsq(edge.Point(0) - vertex) < 1e-8f) {
+                        found = true;
+                        break;
+                    }
+                }
+                Assert.That(found, Is.True, $"Missing vertex {vertex}");
+            }
+        }
+
+        [Test]
         public void Convert_ReportsUnresolvedDimensions() {
             const string svg =
                 "<svg xmlns='http://www.w3.org/2000/svg'>" +
@@ -53,8 +100,20 @@ namespace UniMSDF.Tests {
         [Test]
         public void Convert_RejectsMalformedXml() {
             Assert.Throws<System.Xml.XmlException>(
-                () => SVGToShapeConverter.Convert(
-                    "<svg><path d='M0 0L1 0'></svg", out _, Allocator.Temp));
+                new ConvertInvocation(
+                    "<svg><path d='M0 0L1 0'></svg").Invoke);
+        }
+
+        private sealed class ConvertInvocation {
+            private readonly string svg;
+
+            public ConvertInvocation(string svg) {
+                this.svg = svg;
+            }
+
+            public void Invoke() {
+                SVGToShapeConverter.Convert(svg, out _, Allocator.Temp).Dispose();
+            }
         }
     }
 }

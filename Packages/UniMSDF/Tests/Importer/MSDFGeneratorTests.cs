@@ -363,7 +363,7 @@ namespace UniMSDF.Tests {
             config.scale = scale;
 
             Assert.Throws<System.ArgumentOutOfRangeException>(
-                () => MSDFGenerator.Generate(config, Svg));
+                new GenerateInvocation(config, Svg).Invoke);
         }
 
         [Test]
@@ -373,7 +373,7 @@ namespace UniMSDF.Tests {
                 "<path d='M0 0H1V1H0Z'/></svg>";
 
             Assert.Throws<System.InvalidOperationException>(
-                () => MSDFGenerator.Generate(CreateConfig(SDFType.SDF), svg));
+                new GenerateInvocation(CreateConfig(SDFType.SDF), svg).Invoke);
         }
 
         [Test]
@@ -382,7 +382,7 @@ namespace UniMSDF.Tests {
             config.graphicsFormat = GraphicsFormat.R8_UNorm;
 
             Assert.Throws<System.ArgumentException>(
-                () => MSDFGenerator.Generate(config, Svg));
+                new GenerateInvocation(config, Svg).Invoke);
         }
 
         [TestCase(GraphicsFormat.R8G8B8A8_UNorm, 4, true)]
@@ -412,10 +412,7 @@ namespace UniMSDF.Tests {
                 Assert.That(texture.width, Is.EqualTo(16));
                 Assert.That(texture.height, Is.EqualTo(8));
                 Assert.That(texture.GetPixels(), Has.All.Matches<Color>(
-                    pixel => float.IsFinite(pixel.r) &&
-                        float.IsFinite(pixel.g) &&
-                        float.IsFinite(pixel.b) &&
-                        float.IsFinite(pixel.a)));
+                    IsFinitePixel));
             } finally {
                 Object.DestroyImmediate(texture);
             }
@@ -439,6 +436,27 @@ namespace UniMSDF.Tests {
                 Object.DestroyImmediate(texture);
             }
         }
+
+        private sealed class GenerateInvocation {
+            private readonly GeneratorConfig config;
+            private readonly string svg;
+
+            public GenerateInvocation(GeneratorConfig config, string svg) {
+                this.config = config;
+                this.svg = svg;
+            }
+
+            public void Invoke() {
+                Texture2D texture = MSDFGenerator.Generate(config, svg);
+                Object.DestroyImmediate(texture);
+            }
+        }
+
+        private static bool IsFinitePixel(Color pixel) =>
+            float.IsFinite(pixel.r) &&
+            float.IsFinite(pixel.g) &&
+            float.IsFinite(pixel.b) &&
+            float.IsFinite(pixel.a);
 
         [Test]
         public void GenerateWithLayout_ViewportRectExcludesPotPadding() {

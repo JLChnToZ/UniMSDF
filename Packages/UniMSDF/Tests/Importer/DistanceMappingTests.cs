@@ -27,15 +27,43 @@ namespace UniMSDF.Tests {
         [TestCase(float.NaN)]
         [TestCase(float.PositiveInfinity)]
         public void Range_RejectsInvalidSymmetricalWidth(float width) {
-            Assert.Throws<ArgumentException>(() => new DistanceRange(width));
+            Assert.Throws<ArgumentException>(
+                new DistanceRangeInvocation(width, symmetrical: true).Invoke);
         }
 
         [Test]
         public void Range_RejectsReversedAndNonFiniteBounds() {
-            Assert.Throws<ArgumentException>(() => new DistanceRange(1f, 1f));
-            Assert.Throws<ArgumentException>(() => new DistanceRange(2f, 1f));
-            Assert.Throws<ArgumentException>(() => new DistanceRange(float.NaN, 1f));
-            Assert.Throws<ArgumentException>(() => new DistanceRange(-1f, float.PositiveInfinity));
+            Assert.Throws<ArgumentException>(
+                new DistanceRangeInvocation(1f, 1f).Invoke);
+            Assert.Throws<ArgumentException>(
+                new DistanceRangeInvocation(2f, 1f).Invoke);
+            Assert.Throws<ArgumentException>(
+                new DistanceRangeInvocation(float.NaN, 1f).Invoke);
+            Assert.Throws<ArgumentException>(
+                new DistanceRangeInvocation(-1f, float.PositiveInfinity).Invoke);
+        }
+
+        private sealed class DistanceRangeInvocation {
+            private readonly float lower;
+            private readonly float upper;
+            private readonly bool symmetrical;
+
+            public DistanceRangeInvocation(float lower, bool symmetrical) {
+                this.lower = lower;
+                this.symmetrical = symmetrical;
+            }
+
+            public DistanceRangeInvocation(float lower, float upper) {
+                this.lower = lower;
+                this.upper = upper;
+            }
+
+            public void Invoke() {
+                if (symmetrical)
+                    _ = new DistanceRange(lower);
+                else
+                    _ = new DistanceRange(lower, upper);
+            }
         }
     }
 }

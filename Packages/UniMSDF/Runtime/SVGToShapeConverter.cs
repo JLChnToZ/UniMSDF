@@ -58,10 +58,8 @@ namespace UniMSDF {
         // -----------------------------------------------------------------------
 
         /// <summary>
-        /// Returns a float3x2 column-major affine transform (applied as: result = point * M + offset)
-        /// that maps from SVG user units to shape coordinates.
-        /// float3x2: columns are [c0.xy, c1.xy, c2.xy] where c2 is the translation.
-        /// We store it as float2x3 rows = [scaleX, 0, tx ; 0, scaleY, ty].
+        /// Returns a float2x3 affine transform mapping SVG user units to shape coordinates.
+        /// The first two columns are the linear transform; the third is the translation.
         /// </summary>
         private static float2x3 ParseViewTransform(XmlElement svgNode, ref float2 originalSize) {
             // identity by default
@@ -141,24 +139,15 @@ namespace UniMSDF {
             return result;
         }
 
-        /// <summary>Concatenates two affine transforms: applies <paramref name="b"/> after <paramref name="a"/>.</summary>
+        /// <summary>Concatenates two affine transforms: applies <paramref name="b"/> before <paramref name="a"/>.</summary>
         private static float2x3 ConcatTransforms(float2x3 a, float2x3 b) {
-            // a = [a00 a01 a02 ; a10 a11 a12]  (row 0 = x row, row 1 = y row, col 2 = translation)
-            // result[row][col] = a[row] * b_col
-            return float2x3(
-                a.c0.x * b.c0.x + a.c1.x * b.c0.y, // [0][0]
-                a.c0.x * b.c1.x + a.c1.x * b.c1.y, // [0][1]
-                a.c0.x * b.c2.x + a.c1.x * b.c2.y + a.c2.x, // [0][2]
-                a.c0.y * b.c0.x + a.c1.y * b.c0.y, // [1][0]
-                a.c0.y * b.c1.x + a.c1.y * b.c1.y, // [1][1]
-                a.c0.y * b.c2.x + a.c1.y * b.c2.y + a.c2.y  // [1][2]
-            );
+            var result = mul(float2x2(a.c0, a.c1), b);
+            result.c2 += a.c2;
+            return result;
         }
 
-        private static float2 ApplyTransform(float2x3 t, float2 p) => float2(
-            t.c0.x * p.x + t.c1.x * p.y + t.c2.x,
-            t.c0.y * p.x + t.c1.y * p.y + t.c2.y
-        );
+        private static float2 ApplyTransform(float2x3 t, float2 p) =>
+            mul(float2x2(t.c0, t.c1), p) + t.c2;
 
         // -----------------------------------------------------------------------
         // Recursive element traversal
@@ -200,8 +189,9 @@ namespace UniMSDF {
             if (rx < 0 && ry < 0) { rx = 0; ry = 0; }
             else if (rx < 0) rx = ry;
             else if (ry < 0) ry = rx;
-            rx = min(rx, w / 2f);
-            ry = min(ry, h / 2f);
+            float2 radius = min(float2(rx, ry), 0.5f * float2(w, h));
+            rx = radius.x;
+            ry = radius.y;
 
             var contour = shape.AddContour(allocator);
             if (rx == 0 && ry == 0) {
@@ -379,7 +369,9 @@ namespace UniMSDF {
                             case 'H': {
                                 EnsureContour(shape, ref contour, allocator);
                                 float x = ReadNum(tokens, ref i);
-                                float2 p = rel ? float2(current.x + x, current.y) : float2(x, current.y);
+                                float2 p = rel ?
+                                    current + float2(x, 0f) :
+                                    float2(x, current.y);
                                 contour.Add(EdgeSegment.Create(ApplyTransform(t, current), ApplyTransform(t, p)));
                                 lastControl = p;
                                 current = p;
@@ -388,7 +380,9 @@ namespace UniMSDF {
                             case 'V': {
                                 EnsureContour(shape, ref contour, allocator);
                                 float y = ReadNum(tokens, ref i);
-                                float2 p = rel ? float2(current.x, current.y + y) : float2(current.x, y);
+                                float2 p = rel ?
+                                    current + float2(0f, y) :
+                                    float2(current.x, y);
                                 contour.Add(EdgeSegment.Create(ApplyTransform(t, current), ApplyTransform(t, p)));
                                 lastControl = p;
                                 current = p;
@@ -502,31 +496,34 @@ namespace UniMSDF {
             sincos(xRot, out float sinP, out float cosP);
             // Step 1: transform to unit circle space
             float2 d = (p1 - p2) * 0.5f;
-            float2 x1p = float2(cosP * d.x + sinP * d.y, -sinP * d.x + cosP * d.y);
+            float2 x1p = RotateCoordinates(d, sinP, cosP);
 
             // Ensure radii are large enough
-            float x1pSq = x1p.x * x1p.x, y1pSq = x1p.y * x1p.y;
-            float rxSq = rx * rx, rySq = ry * ry;
-            float radCheck = x1pSq / rxSq + y1pSq / rySq;
+            float2 x1pSquared = x1p * x1p;
+            float2 radii = float2(rx, ry);
+            float2 radiiSquared = radii * radii;
+            float radCheck = csum(x1pSquared / radiiSquared);
             if (radCheck > 1f) {
-                float sqrtRad = sqrt(radCheck);
-                rx *= sqrtRad; ry *= sqrtRad;
-                rxSq = rx * rx; rySq = ry * ry;
+                radii *= sqrt(radCheck);
+                radiiSquared = radii * radii;
             }
 
             // Step 2: compute center in transformed space
-            float num = max(0f, rxSq * rySq - rxSq * y1pSq - rySq * x1pSq);
-            float den = rxSq * y1pSq + rySq * x1pSq;
+            float num = max(
+                0f,
+                radiiSquared.x * radiiSquared.y -
+                dot(radiiSquared, x1pSquared.yx));
+            float den = dot(radiiSquared, x1pSquared.yx);
             float sq = (den > 0 ? sqrt(num / den) : 0f) * ((largeArc == sweep) ? -1f : 1f);
-            float2 cp = float2(sq * rx * x1p.y / ry, -sq * ry * x1p.x / rx);
+            float2 cp = sq * radii * float2(x1p.y, -x1p.x) / radii.yx;
 
             // Step 3: compute center in original space
             float2 mid = (p1 + p2) * 0.5f;
-            float2 center = float2(cosP * cp.x - sinP * cp.y + mid.x, sinP * cp.x + cosP * cp.y + mid.y);
+            float2 center = RotateCoordinates(cp, -sinP, cosP) + mid;
 
             // Step 4: compute angles
-            float2 u = (x1p - cp) / float2(rx, ry);
-            float2 v = (-x1p - cp) / float2(rx, ry);
+            float2 u = (x1p - cp) / radii;
+            float2 v = (-x1p - cp) / radii;
             float theta1 = Angle(float2(1, 0), u);
             float dTheta = Angle(u, v) % (2f * PI);
             if (!sweep && dTheta > 0) dTheta -= 2f * PI;
@@ -535,32 +532,53 @@ namespace UniMSDF {
             // Split into at most 4 segments (≤90° each)
             int segments = max(1, (int)ceil(abs(dTheta) / (PI * 0.5f)));
             float dThSeg = dTheta / segments;
-            float alpha = sin(dThSeg) * (sqrt(4f + 3f * tan(dThSeg * 0.5f) * tan(dThSeg * 0.5f)) - 1f) / 3f;
-
-            float2 ptOnEllipse(float angle) {
-                sincos(angle, out float sa, out float ca);
-                return float2(
-                    cosP * rx * ca - sinP * ry * sa + center.x,
-                    sinP * rx * ca + cosP * ry * sa + center.y);
-            }
-            float2 derivOnEllipse(float angle) {
-                sincos(angle, out float sa, out float ca);
-                return float2(
-                    -cosP * rx * sa - sinP * ry * ca,
-                    -sinP * rx * sa + cosP * ry * ca);
-            }
+            float tandThSeg = tan(dThSeg * 0.5f);
+            float alpha = sin(dThSeg) * (sqrt(4f + 3f * tandThSeg * tandThSeg) - 1f) / 3f;
 
             float2 prevPt = p1;
-            float2 prevDeriv = derivOnEllipse(theta1);
+            float2 prevDeriv = EllipseDerivative(
+                theta1, radii, sinP, cosP);
             for (int s = 0; s < segments; s++) {
                 float th2 = theta1 + dThSeg * (s + 1);
-                float2 nextPt = (s == segments - 1) ? p2 : ptOnEllipse(th2);
-                float2 nextDeriv = derivOnEllipse(th2);
+                float2 nextPt = (s == segments - 1) ? p2 :
+                    EllipsePoint(th2, radii, sinP, cosP, center);
+                float2 nextDeriv = EllipseDerivative(
+                    th2, radii, sinP, cosP);
                 result.Add(new CubicBezier(prevPt, prevPt + alpha * prevDeriv, nextPt - alpha * nextDeriv, nextPt));
                 prevPt = nextPt;
                 prevDeriv = nextDeriv;
             }
             return pool;
+        }
+
+        private static float2 RotateCoordinates(float2 value, float sin, float cos) =>
+            float2(
+                cos * value.x + sin * value.y,
+                -sin * value.x + cos * value.y);
+
+        private static float2 EllipsePoint(
+            float angle,
+            float2 radii,
+            float sinRotation,
+            float cosRotation,
+            float2 center) {
+            sincos(angle, out float sinAngle, out float cosAngle);
+            return RotateCoordinates(
+                radii * float2(cosAngle, sinAngle),
+                -sinRotation,
+                cosRotation) + center;
+        }
+
+        private static float2 EllipseDerivative(
+            float angle,
+            float2 radii,
+            float sinRotation,
+            float cosRotation) {
+            sincos(angle, out float sinAngle, out float cosAngle);
+            return RotateCoordinates(
+                radii * float2(-sinAngle, cosAngle),
+                -sinRotation,
+                cosRotation);
         }
 
         private static float Angle(float2 u, float2 v) {
